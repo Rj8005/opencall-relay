@@ -1,16 +1,10 @@
 package com.opencall.relay.settings
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
-import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.opencall.relay.RelayForegroundService
 import com.opencall.relay.RelayService
-import com.opencall.relay.RelaySettingsFragment
-import com.opencall.relay.R
 import com.opencall.relay.account.AccountDeletionClient
 import com.opencall.relay.account.AccountStore
 import com.opencall.relay.databinding.ActivitySettingsBinding
@@ -18,38 +12,27 @@ import com.opencall.relay.dialer.ui.runOffMainThread
 import com.opencall.relay.offline.OfflineCallActivity
 import com.opencall.relay.offline.OfflineCallService
 import com.opencall.relay.offline.OfflineIdentity
-import com.opencall.relay.shell.AppShell
 
 /**
- * PART 1.3: "Relay controls on today's first screen ... are an operator
- * feature, not a consumer one." Cards 1/2/3 (node status/START RELAY, relay
- * mode/server URL, OCP credits) below are moved here VERBATIM from
- * `MainActivity` — same view ids (now in `activity_settings.xml`), same
- * Kotlin logic, same behaviour, per that instruction's "do not delete any
- * of it." `RelaySettingsFragment` (the invite/QR/channel bottom sheet) is
- * untouched — only where it's launched from has moved.
- *
  * PART 4.1/4.2: rather than physically relocating OfflineCallActivity's own
  * Settings sub-tab content out of that 6955-line, already-stable Activity
  * (real extraction risk for a two-week-stabilised screen, see the task's
  * report), "Offline mesh settings" below jumps back into OfflineCallActivity
  * pre-selected on that tab — same reachability the brief asks for, zero risk
  * to code the brief explicitly asked not to touch beyond additive chrome.
+ *
+ * cleanup: Call Bridge (bridge status/Start Bridge/bridge mode/server URL/
+ * bridge's own OCP address/OCP credits) was a dropped product direction and
+ * has been removed from this screen entirely — it is no longer reachable
+ * here at any flag state. The underlying bridge/carrier integration
+ * (RelayService/RelayForegroundService, RelaySettingsFragment, the
+ * WebSocket signal client) is untouched; this was a Settings-surface-only
+ * removal. RelayService/RelayForegroundService stay imported — still used
+ * by [performAccountDeletion]'s own cleanup, unrelated to the removed UI.
  */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
-
-    // ── moved verbatim from MainActivity ──────────────────────────────
-
-    private val relayStoppedReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == RelayService.ACTION_STOPPED) {
-                updateRelayStatus()
-            }
-        }
-    }
-    private var receiverRegistered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,23 +60,6 @@ class SettingsActivity : AppCompatActivity() {
             })
         }
         binding.tvDeleteAccount.setOnClickListener { confirmDeleteAccount() }
-
-        // ONBOARDING REWRITE: the whole call-bridge section (Start/Stop
-        // Bridge, bridge mode, server URL — formerly "RELAY NODE") is
-        // Pillar 1's own live control surface; gated behind the same flag
-        // that hides Tab 1 rather than left reachable with nowhere for the
-        // user to have arrived from (see AppShell.PILLAR_1_ENABLED's doc).
-        binding.sectionCallBridge.visibility = if (AppShell.PILLAR_1_ENABLED) View.VISIBLE else View.GONE
-        if (AppShell.PILLAR_1_ENABLED) {
-            setupStatusBar()
-            setupRelayButton()
-            setupModeButtons()
-            restoreRelayMode()
-            binding.etServerUrl.setText(
-                getSharedPreferences("opencall", MODE_PRIVATE)
-                    .getString("server_url", RelayService.DEFAULT_SERVER) ?: RelayService.DEFAULT_SERVER
-            )
-        }
     }
 
     private fun renderAccountSection() {
@@ -244,127 +210,10 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    // ── PART 1.3: status bar card → opens RelaySettingsFragment ────────
-
-    private fun setupStatusBar() {
-        binding.relayStatusBar.setOnClickListener {
-            RelaySettingsFragment().show(supportFragmentManager, "relay_settings")
-        }
-    }
-
-    // ── PART 1.3: start/stop relay button ───────────────────────────────
-
-    private fun setupRelayButton() {
-        binding.btnToggleRelay.setOnClickListener {
-            if (RelayService.isRunning) {
-                stopRelayService()
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ updateRelayStatus() }, 600)
-            } else {
-                startRelay()
-            }
-        }
-    }
-
-    private fun startRelay() {
-        val prefs = getSharedPreferences("opencall", MODE_PRIVATE)
-        val number = prefs.getString("user_number", "") ?: ""
-        if (number.isEmpty()) {
-            android.widget.Toast.makeText(this, "Complete setup first", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val hasSend = checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        val hasReceive = checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!hasSend || !hasReceive) {
-            android.widget.Toast.makeText(this,
-                "Grant Send SMS and Receive SMS permissions first",
-                android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
-        val intent = Intent(this, RelayForegroundService::class.java).apply {
-            action = RelayForegroundService.ACTION_START
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
-        binding.tvStatusPill.text = "ACTIVE"
-        binding.btnToggleRelay.text = "Stop Bridge"
-        android.widget.Toast.makeText(this, "Call bridge started", android.widget.Toast.LENGTH_SHORT).show()
-    }
-
-    private fun stopRelayService() {
-        startService(Intent(this, RelayService::class.java).apply {
-            action = RelayService.ACTION_STOP
-        })
-    }
-
-    // ── PART 1.3: relay mode toggles ────────────────────────────────────
-
-    private fun setupModeButtons() {
-        binding.btnModeBoth.setOnClickListener { saveRelayMode("both"); updateModeUI("both") }
-        binding.btnModeCall.setOnClickListener { saveRelayMode("call"); updateModeUI("call") }
-        binding.btnModeSms.setOnClickListener  { saveRelayMode("sms");  updateModeUI("sms")  }
-    }
-
-    private fun saveRelayMode(mode: String) {
-        getSharedPreferences("opencall", MODE_PRIVATE).edit()
-            .putString("relay_mode", mode).apply()
-    }
-
-    private fun restoreRelayMode() {
-        val mode = getSharedPreferences("opencall", MODE_PRIVATE)
-            .getString("relay_mode", "both") ?: "both"
-        updateModeUI(mode)
-    }
-
-    private fun updateModeUI(mode: String) {
-        val btnBoth = binding.btnModeBoth
-        val btnCall = binding.btnModeCall
-        val btnSms  = binding.btnModeSms
-
-        listOf(btnBoth, btnCall, btnSms).forEach { btn ->
-            btn.setBackgroundResource(R.drawable.mode_btn_normal)
-            btn.setTextColor(getColor(R.color.text_muted))
-        }
-
-        val selected = when (mode) {
-            "call" -> btnCall
-            "sms"  -> btnSms
-            else   -> btnBoth
-        }
-        selected.setBackgroundResource(R.drawable.mode_btn_selected)
-        selected.setTextColor(getColor(R.color.accent_blue))
-    }
-
-    // ── PART 1.3: relay status indicator ────────────────────────────────
-
-    private fun updateRelayStatus() {
-        val running = RelayService.isRunning
-        val accent  = Color.parseColor("#c8f55a")
-        val grey    = Color.parseColor("#666666")
-        binding.tvStatusPill.text = if (running) "ACTIVE" else "STOPPED"
-        binding.tvStatusPill.setTextColor(if (running) accent else grey)
-        binding.btnToggleRelay.text = if (running) "Stop Bridge" else "Start Bridge"
-    }
-
     override fun onResume() {
         super.onResume()
-        val running = RelayForegroundService.instance != null
-        binding.tvStatusPill.text = if (running) "ACTIVE" else "IDLE"
-        binding.btnToggleRelay.text = if (running) "Stop Bridge" else "Start Bridge"
         renderAccountSection()
         renderIdentitySection()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (receiverRegistered) {
-            unregisterReceiver(relayStoppedReceiver)
-            receiverRegistered = false
-        }
     }
 
     // ── PART 5.4: account deletion ──────────────────────────────────────
