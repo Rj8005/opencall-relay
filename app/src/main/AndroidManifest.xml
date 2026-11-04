@@ -322,6 +322,15 @@
                 android:resource="@xml/attachment_file_paths" />
         </provider>
 
+        <!-- Share OpenCall: owns the local-only hotspot and the one-file HTTP
+             server while an APK is being shared (see share/ShareApkService).
+             connectedDevice is covered by the CHANGE_WIFI_STATE and
+             FOREGROUND_SERVICE_CONNECTED_DEVICE declarations already above. -->
+        <service
+            android:name=".share.ShareApkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!-- Share OpenCall: cacheDir/share/ only — the APK copy handed to the
              system share sheet (see share/ShareEntry). Separate from the
              attachments provider above. -->
