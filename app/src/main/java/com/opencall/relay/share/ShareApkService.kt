@@ -42,6 +42,8 @@ class ShareApkService : Service() {
         private const val HARD_CAP_MS = 30 * 60_000L
         private const val WATCHDOG_INTERVAL_MS = 15_000L
         private const val NOTIF_MIN_INTERVAL_MS = 1_000L
+        /** Pause between tearing the Wi-Fi Direct engine down and starting the hotspot fallback. */
+        private const val FALLBACK_SETTLE_MS = 1_000L
         private const val ACTIVITY_CLASS = "com.opencall.relay.share.ShareActivity"
 
         @Volatile var isRunning = false
@@ -65,6 +67,14 @@ class ShareApkService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
     private var hotspot: ShareHotspotController? = null
+    private var p2p: ShareP2pController? = null
+    private var engine: ShareEngine? = null
+    private var p2pFailReason: String? = null
+    private var engineActivityAtMs = 0L
+    private var fallbackRunnable: Runnable? = null
+    private val publishLock = Any()
+    @Volatile private var lastClients: List<ClientProgress> = emptyList()
+    @Volatile private var lastCompleted = 0
     private var server: ApkHttpServer? = null
     private var apk: ShareApkResult.Ready? = null
     @Volatile private var ready: ShareState.Ready? = null
@@ -133,8 +143,8 @@ class ShareApkService : Service() {
     }
 
     private fun preflightRefusal(): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return "Sharing over Wi-Fi needs Android 11 or newer."
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "Sharing over Wi-Fi needs Android 10 or newer."
         }
         if (isMeshServiceRunning()) {
             return "End your mesh session before sharing the app."
@@ -163,10 +173,7 @@ class ShareApkService : Service() {
         when (result) {
             is ShareApkResult.Ready -> {
                 apk = result
-                ShareSession.set(ShareState.StartingHotspot)
-                val controller = ShareHotspotController(this, hotspotCallbacks)
-                hotspot = controller
-                controller.start()
+                startEngines()
             }
             ShareApkResult.Split ->
                 fail("This install of OpenCall comes in several parts, so it can't be sent directly. Use \"Send another way\".")
@@ -174,11 +181,87 @@ class ShareApkService : Service() {
         }
     }
 
+    /** Wi-Fi Direct first (API 29+); if it can't start, tear it down and fall back once to the hotspot. */
+    private fun startEngines() {
+        ShareSession.set(ShareState.StartingHotspot)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            engine = ShareEngine.WIFI_DIRECT
+            Log.d("OFFTRACE", "SHARE: engine=wifi-direct")
+            val controller = ShareP2pController(this, p2pCallbacks)
+            p2p = controller
+            controller.start()
+        } else {
+            p2pFailReason = "Wi-Fi Direct sharing needs Android 10 or newer."
+            startHotspotEngine()
+        }
+    }
+
+    private fun startHotspotEngine() {
+        if (stopping) return
+        engine = ShareEngine.HOTSPOT
+        Log.d("OFFTRACE", "SHARE: engine=hotspot")
+        val controller = ShareHotspotController(this, hotspotCallbacks)
+        hotspot = controller
+        controller.start()
+    }
+
+    /** The hotspot (the last engine) failed: report it together with why Wi-Fi Direct didn't work. */
+    private fun failBoth(hotspotReason: String) {
+        val direct = p2pFailReason
+        fail(if (direct == null) hotspotReason else "Wi-Fi Direct: $direct\nHotspot: $hotspotReason")
+    }
+
+    private val p2pCallbacks = object : ShareP2pController.Callbacks {
+        override fun onGroupReady(info: P2pGroupInfo) {
+            onEngineReady(ShareEngine.WIFI_DIRECT, info.ssid, info.passphrase, "WPA", info.address)
+        }
+
+        override fun onFailed(reason: String) {
+            if (stopping) return
+            p2pFailReason = reason
+            Log.d("OFFTRACE", "SHARE: fallback p2p->hotspot reason=$reason")
+            p2p?.stop()
+            p2p = null
+            val r = Runnable {
+                fallbackRunnable = null
+                startHotspotEngine()
+            }
+            fallbackRunnable = r
+            main.postDelayed(r, FALLBACK_SETTLE_MS)
+        }
+
+        override fun onClientsChanged(count: Int) {
+            if (stopping) return
+            synchronized(publishLock) { ready = ready?.copy(engineClients = count) }
+            if (count > 0) engineActivityAtMs = SystemClock.elapsedRealtime()
+            publishState()
+        }
+
+        override fun onGroupStopped() {
+            stopSharing("The Wi-Fi Direct network was closed.")
+        }
+    }
+
     private val hotspotCallbacks = object : ShareHotspotController.Callbacks {
         override fun onHotspotReady(info: HotspotInfo) {
+            onEngineReady(ShareEngine.HOTSPOT, info.ssid, info.passphrase, info.securityType, info.address)
+        }
+
+        override fun onHotspotFailed(reason: String) {
+            failBoth(reason)
+        }
+
+        override fun onHotspotStopped() {
+            stopSharing("The Wi-Fi hotspot was turned off.")
+        }
+    }
+
+    /** Common to both engines: start the one HTTP server on the engine's address and publish Ready. */
+    private fun onEngineReady(usedEngine: ShareEngine, ssid: String, passphrase: String, security: String, address: java.net.InetAddress) {
+        run {
             if (stopping) return
             val file = apk ?: return
-            val srv = ApkHttpServer(info.address, file) { clients, completed -> onClients(clients, completed) }
+            val srv = ApkHttpServer(address, file) { clients, completed -> onClients(clients, completed) }
             try {
                 srv.start()
             } catch (e: Exception) {
@@ -187,44 +270,48 @@ class ShareApkService : Service() {
                 return
             }
             server = srv
-            val url = "http://${info.address.hostAddress}:${srv.port}/"
+            val url = "http://${address.hostAddress}:${srv.port}/"
             val r = ShareState.Ready(
-                ssid = info.ssid,
-                passphrase = info.passphrase,
-                securityType = info.securityType,
+                ssid = ssid,
+                passphrase = passphrase,
+                securityType = security,
                 url = url,
                 sha256 = file.sha256Hex,
                 versionName = file.versionName,
-                sizeBytes = file.sizeBytes
+                sizeBytes = file.sizeBytes,
+                engine = usedEngine
             )
-            ready = r
+            synchronized(publishLock) { ready = r }
             readyAtMs = SystemClock.elapsedRealtime()
+            engineActivityAtMs = readyAtMs
             acquireWakeLock()
             ShareSession.set(r)
             postNotification(readyNotificationText(0))
             startWatchdog()
-            Log.d("OFFTRACE", "SHARE: ready port=${srv.port} sha=${file.sha256Hex.take(12)}")
-        }
-
-        override fun onHotspotFailed(reason: String) {
-            fail(reason)
-        }
-
-        override fun onHotspotStopped() {
-            stopSharing("The Wi-Fi hotspot was turned off.")
+            Log.d("OFFTRACE", "SHARE: ready engine=$usedEngine port=${srv.port} sha=${file.sha256Hex.take(12)}")
         }
     }
 
     /** Called from the HTTP worker threads. */
     private fun onClients(clients: List<ClientProgress>, completed: Int) {
-        val r = ready ?: return
-        if (stopping) return
-        ShareSession.set(if (clients.isEmpty()) r else ShareState.Active(r, clients, completed))
+        lastClients = clients
+        lastCompleted = completed
+        if (ready == null || stopping) return
+        publishState()
         main.post { requestNotificationText(readyNotificationText(completed)) }
     }
 
+    /** Publishes Ready, or Active when receivers have contacted the server; safe from any thread. */
+    private fun publishState() {
+        synchronized(publishLock) {
+            val r = ready ?: return
+            if (stopping) return
+            ShareSession.set(if (lastClients.isEmpty()) r else ShareState.Active(r, lastClients, lastCompleted))
+        }
+    }
+
     private fun readyNotificationText(completed: Int): String =
-        if (completed <= 0) "Hotspot is on. Tap to show the codes."
+        if (completed <= 0) "Sharing is on. Tap to show the codes."
         else "Sent to $completed ${if (completed == 1) "phone" else "phones"}. Tap to show the codes."
 
     /** Main thread. Notification text changes are posted at most once per [NOTIF_MIN_INTERVAL_MS]; a change
@@ -271,7 +358,7 @@ class ShareApkService : Service() {
                     return
                 }
                 val srv = server
-                val lastActive = maxOf(readyAtMs, srv?.lastActivityAtMs ?: readyAtMs)
+                val lastActive = maxOf(readyAtMs, srv?.lastActivityAtMs ?: readyAtMs, engineActivityAtMs)
                 if ((srv?.activeDownloads ?: 0) == 0 && now - lastActive >= IDLE_TIMEOUT_MS) {
                     stopSharing("Stopped: no one connected for 10 minutes.")
                     return
@@ -301,11 +388,15 @@ class ShareApkService : Service() {
         watchdog = null
         try { server?.stop() } catch (_: Exception) {}
         server = null
+        fallbackRunnable?.let { main.removeCallbacks(it) }
+        fallbackRunnable = null
+        try { p2p?.stop() } catch (_: Exception) {}
+        p2p = null
         try { hotspot?.stop() } catch (_: Exception) {}
         hotspot = null
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
         wakeLock = null
-        ready = null
+        synchronized(publishLock) { ready = null }
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 

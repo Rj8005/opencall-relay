@@ -57,7 +57,7 @@ class ShareHotspotController(
             WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC ->
                 "The hotspot couldn't start."
             WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE ->
-                "Wi-Fi is busy with another mode (hotspot, tethering or Wi-Fi Direct). Turn it off and try again."
+                "Turn off your phone's own hotspot and try again."
             WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED ->
                 "Hotspot is blocked on this phone (device policy or carrier)."
             else -> "The hotspot couldn't start (code $code)."

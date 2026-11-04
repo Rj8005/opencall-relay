@@ -14,6 +14,9 @@ data class ClientProgress(
     val lastSeenMs: Long
 )
 
+/** Which Wi-Fi mechanism is carrying the share. */
+enum class ShareEngine { WIFI_DIRECT, HOTSPOT }
+
 /** Immutable snapshots of what the share service is doing. */
 sealed class ShareState {
     object Idle : ShareState()
@@ -28,7 +31,10 @@ sealed class ShareState {
         val url: String,
         val sha256: String,
         val versionName: String,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        val engine: ShareEngine = ShareEngine.HOTSPOT,
+        /** Devices joined to the engine's network, when the engine can tell (Wi-Fi Direct); null otherwise. */
+        val engineClients: Int? = null
     ) : ShareState()
 
     /**
