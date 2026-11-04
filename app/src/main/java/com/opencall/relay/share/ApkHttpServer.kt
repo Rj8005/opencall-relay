@@ -400,6 +400,7 @@ ol{padding-left:20px}li{margin:8px 0}
 <li>Tap the downloaded file.</li>
 <li>Tap Install.</li>
 </ol>
+<div class="note">After installing, open OpenCall → Settings → Share OpenCall to pass it on.</div>
 <div class="note">This app is for Android phones only.</div>
 <div class="note">SHA-256 of the file (compare with the sharing phone):</div>
 <div class="hash">${apk.sha256Hex}</div>
