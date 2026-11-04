@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Share OpenCall: scopes the share FileProvider to cacheDir/share/ only —
+     the APK copy handed to the system share sheet. Separate from the
+     attachments provider and its paths file, which are untouched. -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

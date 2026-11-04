@@ -322,5 +322,18 @@
                 android:resource="@xml/attachment_file_paths" />
         </provider>
 
+        <!-- Share OpenCall: cacheDir/share/ only — the APK copy handed to the
+             system share sheet (see share/ShareEntry). Separate from the
+             attachments provider above. -->
+        <provider
+            android:name=".share.ShareFileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_file_paths" />
+        </provider>
+
     </application>
 </manifest>
