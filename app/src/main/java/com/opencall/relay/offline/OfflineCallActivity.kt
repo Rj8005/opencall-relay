@@ -2813,6 +2813,8 @@ class OfflineCallActivity : AppCompatActivity() {
         bringSomeoneInCard.addView(buildBringSomeoneInRow("⌕", "Scan a code", "Scan someone else's invite code") { showScanQrDialog() })
         bringSomeoneInCard.addView(buildSignalDeckDivider())
         bringSomeoneInCard.addView(buildBringSomeoneInRow("↗", "Share invite link", "Send a link via any app") { shareInviteLink() })
+        bringSomeoneInCard.addView(buildSignalDeckDivider())
+        bringSomeoneInCard.addView(buildBringSomeoneInRow("⇧", "Share the app", "Send OpenCall to a phone that doesn't have it") { launchShareApp() })
         groupScreen.addView(bringSomeoneInCard)
 
         // TOPO PHASE 2.3: sosButton/slideToSosView/sosSettingsButton/
@@ -5168,6 +5170,32 @@ class OfflineCallActivity : AppCompatActivity() {
     /** Same share-text/intent [settingsButtonRow]'s existing "Share an
      *  invite link" Settings row already uses — one implementation, two
      *  entry points, not a second copy. */
+    /** Share OpenCall: set when [launchShareApp] paused discovery, so onResume restarts only what it paused. */
+    private var discoveryPausedForShare = false
+
+    /** Share OpenCall entry. Refuses while a mesh session exists (group formed, a transport, or the
+     *  Wi-Fi Direct state is CONNECTING/CONNECTED); otherwise pauses discovery — the same pause flag the
+     *  live-group path uses, so onDiscoveryStopped doesn't immediately re-arm it — and opens the share screen. */
+    private fun launchShareApp() {
+        if (com.opencall.relay.share.ShareApkService.isRunning) {
+            startActivity(Intent(this, com.opencall.relay.share.ShareActivity::class.java))
+            return
+        }
+        val p2p = transport.currentState()
+        if (currentGroupFormed || mediaTransport != null ||
+            p2p == TransportState.CONNECTING || p2p == TransportState.CONNECTED
+        ) {
+            Toast.makeText(this, "End your mesh session before sharing the app", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!nearbyRefreshPaused) {
+            pauseNearbyRefreshLoop()
+            discoveryPausedForShare = true
+        }
+        transport.stopDiscovery()
+        startActivity(Intent(this, com.opencall.relay.share.ShareActivity::class.java))
+    }
+
     private fun shareInviteLink() {
         val text = "Join me on OpenCall mesh — my id is ${localShortId()}"
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -8838,6 +8866,16 @@ class OfflineCallActivity : AppCompatActivity() {
         // screen is off" too — same onResume/onPause gate as the compass above.
         activityResumed = true
         updateRadarSweeping()
+        // Share OpenCall: restart the discovery launchShareApp paused — unless sharing is still running
+        // (a hotspot and discovery would collide), in which case it stays paused until the next resume.
+        if (discoveryPausedForShare && !com.opencall.relay.share.ShareApkService.isRunning) {
+            discoveryPausedForShare = false
+            resumeNearbyRefreshLoop()
+            if (!currentGroupFormed) {
+                transport.startDiscovery()
+                registerDnsSdLocalService()
+            }
+        }
     }
 
     override fun onPause() {
