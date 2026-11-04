@@ -64,6 +64,80 @@ object ShareEntry {
         }, "ShareSheetPrepare").start()
     }
 
+    /**
+     * Sends the APK straight to Bluetooth when a Bluetooth share target exists (a package whose name contains
+     * "bluetooth"), otherwise falls back to the normal chooser. A split install is refused with the reason —
+     * there is no single file to send. Adds no permission: the system Bluetooth app does the transfer.
+     */
+    fun shareViaBluetooth(context: Context) {
+        val appContext = context.applicationContext
+        val main = Handler(Looper.getMainLooper())
+        Toast.makeText(context, "Preparing the app file…", Toast.LENGTH_SHORT).show()
+        Thread({
+            var refusal: String? = null
+            val intent: Intent? = when (val result = ShareApkPreparer.prepareBlocking(appContext)) {
+                is ShareApkResult.Ready -> try {
+                    buildApkIntent(appContext, result)
+                } catch (e: Exception) {
+                    Log.w("OFFTRACE", "SHARE: bluetooth copy failed ${e.javaClass.simpleName}:${e.message}")
+                    refusal = "Couldn't prepare the app file"
+                    null
+                }
+                ShareApkResult.Split -> {
+                    Log.d("OFFTRACE", "SHARE: bluetooth refused reason=split_install")
+                    refusal = "This install of OpenCall comes in several parts, so it can't be sent as a file."
+                    null
+                }
+                is ShareApkResult.Failed -> {
+                    refusal = result.reason
+                    null
+                }
+            }
+            main.post {
+                if (intent == null) {
+                    Toast.makeText(context, refusal ?: "Couldn't prepare the app file", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                launchBluetoothOrChooser(context, intent)
+            }
+        }, "ShareBluetoothPrepare").start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchBluetoothOrChooser(context: Context, intent: Intent) {
+        val newTask = context !is android.app.Activity
+        val target = try {
+            context.packageManager.queryIntentActivities(intent, 0)
+                .firstOrNull { it.activityInfo.packageName.contains("bluetooth", ignoreCase = true) }
+                ?.activityInfo?.packageName
+        } catch (e: Exception) {
+            Log.w("OFFTRACE", "SHARE: bluetooth lookup failed ${e.javaClass.simpleName}")
+            null
+        }
+        if (target != null) {
+            try {
+                intent.setPackage(target)
+                if (newTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                Log.d("OFFTRACE", "SHARE: bluetooth launched pkg=$target")
+                return
+            } catch (e: Exception) {
+                Log.w("OFFTRACE", "SHARE: bluetooth launch failed ${e.javaClass.simpleName}:${e.message}")
+                intent.setPackage(null)
+            }
+        } else {
+            Log.d("OFFTRACE", "SHARE: bluetooth target not found — chooser")
+        }
+        val chooser = Intent.createChooser(intent, "Send via Bluetooth")
+        if (newTask) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(chooser)
+        } catch (e: Exception) {
+            Log.w("OFFTRACE", "SHARE: bluetooth chooser failed ${e.javaClass.simpleName}")
+            Toast.makeText(context, "No app available to share with", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun buildApkIntent(context: Context, ready: ShareApkResult.Ready): Intent {
         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
