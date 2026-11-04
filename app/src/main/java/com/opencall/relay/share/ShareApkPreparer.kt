@@ -12,7 +12,7 @@ import java.security.MessageDigest
 
 /** Outcome of [ShareApkPreparer.prepareBlocking]. */
 sealed class ShareApkResult {
-    /** [file] is this app's own installed base APK, streamed in place — never copied for the hotspot path. */
+    /** [file] is this app's own installed base APK, the file the share-sheet copy is made from. */
     data class Ready(
         val file: File,
         val sizeBytes: Long,
