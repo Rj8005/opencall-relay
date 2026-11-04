@@ -207,7 +207,7 @@ class ShareActivity : AppCompatActivity() {
         val running = !state.isTerminal
         stopButton.visibility = if (running) View.VISIBLE else View.GONE
         startButton.visibility = if (!running && unsupportedReason == null) View.VISIBLE else View.GONE
-        startButton.text = if (state is ShareState.Stopped || state is ShareState.Error) "Start again" else "Start sharing"
+        startButton.text = if (state is ShareState.Stopped || state is ShareState.Error) "Share again" else "Start sharing"
         settingsButton.visibility = if (showSettingsButton && !running) View.VISIBLE else View.GONE
         noticeText.text = notice ?: ""
         noticeText.visibility = if (notice.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -407,8 +407,16 @@ class ShareActivity : AppCompatActivity() {
             try { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) } catch (_: Exception) {}
             return
         }
+        // "Share again" right after a stop: the previous service instance may still be winding down, and a
+        // start sent to it would be swallowed — wait for it to finish rather than hang on Preparing.
+        if (ShareApkService.isRunning && ShareSession.state.isTerminal) {
+            notice = "Still wrapping up the last session. Try again in a moment."
+            render(ShareSession.state)
+            return
+        }
         notice = null
         userStarted = true
+        step = Step.WIFI
         ShareSession.set(ShareState.Preparing)
         try {
             ShareApkService.start(this)
