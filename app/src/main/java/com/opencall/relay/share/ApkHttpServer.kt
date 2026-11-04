@@ -16,6 +16,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -44,10 +46,18 @@ class ApkHttpServer(
         private const val MAX_CONNECTIONS = 16
         private const val PROGRESS_NOTIFY_MS = 250L
         private const val LOG_INTERVAL_MS = 1_000L
+        private const val STALL_TIMEOUT_MS = 20_000L
+        private const val WATCHDOG_TICK_S = 5L
         private const val APK_MIME = "application/vnd.android.package-archive"
     }
 
     private class HttpError(val status: Int, val reason: String) : Exception(reason)
+
+    /** One in-flight APK download, watched by the stall watchdog. */
+    private class DownloadTrack(val socket: Socket, val ip: String, val total: Long) {
+        @Volatile var lastProgressMs: Long = SystemClock.elapsedRealtime()
+        @Volatile var sent: Long = 0L
+    }
 
     private sealed class RangeResult {
         object Ignore : RangeResult()
@@ -65,6 +75,8 @@ class ApkHttpServer(
     private val openSockets: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
     private val openConnections = AtomicInteger(0)
     private val downloadsInFlight = AtomicInteger(0)
+    private val downloads = ConcurrentHashMap<Socket, DownloadTrack>()
+    private var watchdog: ScheduledExecutorService? = null
     private val clients = ConcurrentHashMap<String, ClientProgress>()
     private val lastLogAtMs = ConcurrentHashMap<String, Long>()
     private var lastNotifyAtMs = 0L
@@ -90,6 +102,11 @@ class ApkHttpServer(
         running = true
         lastActivityAtMs = SystemClock.elapsedRealtime()
         Log.d("OFFTRACE", "SHARE: http listening port=${ss.localPort}")
+        watchdog = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "ShareHttpWatchdog").apply { isDaemon = true }
+        }.also { w ->
+            w.scheduleWithFixedDelay({ checkStalls() }, WATCHDOG_TICK_S, WATCHDOG_TICK_S, TimeUnit.SECONDS)
+        }
         acceptThread = Thread({
             while (running) {
                 val s = try { ss.accept() } catch (e: IOException) { break }
@@ -100,6 +117,9 @@ class ApkHttpServer(
 
     fun stop() {
         running = false
+        watchdog?.shutdownNow()
+        watchdog = null
+        downloads.clear()
         try { serverSocket?.close() } catch (_: Exception) {}
         serverSocket = null
         openSockets.toList().forEach { try { it.close() } catch (_: Exception) {} }
@@ -138,6 +158,7 @@ class ApkHttpServer(
 
     private fun serve(s: Socket) {
         s.soTimeout = READ_TIMEOUT_MS
+        s.keepAlive = true
         val ip = s.inetAddress?.hostAddress ?: "unknown"
         lastActivityAtMs = SystemClock.elapsedRealtime()
         val input = BufferedInputStream(s.getInputStream(), 4096)
@@ -177,7 +198,7 @@ class ApkHttpServer(
                     respondText(out, 200, "OK", apk.sha256Hex + "\n", headOnly, emptyList())
                     logRequest(method, target, ip, 200)
                 }
-                apkPath -> serveApk(out, ip, headOnly, rangeHeader, method, target)
+                apkPath -> serveApk(s, out, ip, headOnly, rangeHeader, method, target)
                 else -> {
                     respondText(out, 404, "Not Found", "Not found.", headOnly, emptyList())
                     logRequest(method, target.take(40), ip, 404)
@@ -229,7 +250,7 @@ class ApkHttpServer(
         return RangeResult.Satisfiable(start, end)
     }
 
-    private fun serveApk(out: OutputStream, ip: String, headOnly: Boolean, rangeHeader: String?, method: String, target: String) {
+    private fun serveApk(s: Socket, out: OutputStream, ip: String, headOnly: Boolean, rangeHeader: String?, method: String, target: String) {
         val size = apk.sizeBytes
         var start = 0L
         var end = size - 1
@@ -267,6 +288,8 @@ class ApkHttpServer(
             return
         }
         var sent = 0L
+        val track = DownloadTrack(s, ip, size)
+        downloads[s] = track
         try {
             val raf = try {
                 RandomAccessFile(apk.file, "r")
@@ -294,18 +317,38 @@ class ApkHttpServer(
                     if (n < 0) break
                     out.write(buf, 0, n)
                     sent += n
-                    lastActivityAtMs = SystemClock.elapsedRealtime()
+                    val nowMs = SystemClock.elapsedRealtime()
+                    lastActivityAtMs = nowMs
                     val total = start + sent
+                    track.sent = total
+                    track.lastProgressMs = nowMs
                     updateClient(ip, force = false) { c -> c.copy(bytesSent = total) }
                     logChunkThrottled(ip, total, size)
                 }
                 out.flush()
             }
         } finally {
+            downloads.remove(s)
             downloadsInFlight.decrementAndGet()
             val completed = start + sent >= size
             updateClient(ip, force = true) { c -> c.copy(active = false, completed = completed || c.completed) }
             Log.d("OFFTRACE", "SHARE: download ended client=$ip sent=$sent of=$length complete=$completed")
+        }
+    }
+
+    /** Watchdog tick: closes any download that wrote no bytes for [STALL_TIMEOUT_MS]. Closing the socket makes
+     *  the blocked write throw, and serveApk's finally frees the download slot. */
+    private fun checkStalls() {
+        try {
+            val now = SystemClock.elapsedRealtime()
+            for (t in downloads.values.toList()) {
+                if (now - t.lastProgressMs < STALL_TIMEOUT_MS) continue
+                if (downloads.remove(t.socket) == null) continue
+                Log.d("OFFTRACE", "SHARE: stalled client=${t.ip} sent=${t.sent}/${t.total}")
+                try { t.socket.close() } catch (_: Exception) {}
+            }
+        } catch (e: Exception) {
+            Log.w("OFFTRACE", "SHARE: watchdog tick failed ${e.javaClass.simpleName}")
         }
     }
 
