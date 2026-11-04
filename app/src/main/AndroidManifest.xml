@@ -331,23 +331,13 @@
                 android:resource="@xml/attachment_file_paths" />
         </provider>
 
-        <!-- Share OpenCall: the screen that shows the join/download QR codes
-             and the Stop button (see share/ShareActivity). Not exported;
-             launched from the "Bring someone in" card and the sharing
-             notification. -->
+        <!-- Share OpenCall: the "Share the app" screen — send the app's own APK by Bluetooth or the system
+             share sheet (see share/ShareActivity). Not exported; launched from the "Bring someone in" card,
+             Settings and the main header. -->
         <activity
             android:name=".share.ShareActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
-
-        <!-- Share OpenCall: owns the local-only hotspot and the one-file HTTP
-             server while an APK is being shared (see share/ShareApkService).
-             connectedDevice is covered by the CHANGE_WIFI_STATE and
-             FOREGROUND_SERVICE_CONNECTED_DEVICE declarations already above. -->
-        <service
-            android:name=".share.ShareApkService"
-            android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
 
         <!-- Share OpenCall: cacheDir/share/ only — the APK copy handed to the
              system share sheet (see share/ShareEntry). Separate from the

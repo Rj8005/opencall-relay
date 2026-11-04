@@ -246,7 +246,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.dashboardTopBarSlot.addView(topBar)
         // Share OpenCall: a one-tap entry in the shared header, just left of the Settings gear (the last
-        // child). Launches ShareActivity directly; ShareApkService refuses with a reason when it can't run.
+        // child). Launches ShareActivity directly.
         val density = resources.displayMetrics.density
         topBar.addView(
             android.widget.TextView(this).apply {
