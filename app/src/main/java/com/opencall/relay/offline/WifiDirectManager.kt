@@ -615,6 +615,12 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
                     }
                     WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> requestPeers()
                     WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
+                        // Share OpenCall: a group made by share/ShareP2pController is not a mesh group —
+                        // don't let the mesh open its sockets, advertise it or flip state while a share runs.
+                        if (!com.opencall.relay.share.ShareSession.state.isTerminal) {
+                            Log.d("OFFTRACE", "SHARE: mesh handler ignored p2p event")
+                            return
+                        }
                         Log.d("OFFTRACE", "P2P_CONNECTION_CHANGED fired")
                         requestConnectionInfo()
                         // BUG (GROUP FORMS, NOBODY JOINS) FIX: the only way to see an
