@@ -31,8 +31,12 @@ sealed class ShareState {
         val sizeBytes: Long
     ) : ShareState()
 
-    /** At least one receiver has contacted the server. [ready] repeats what the Ready screen shows. */
-    data class Active(val ready: Ready, val clients: List<ClientProgress>) : ShareState()
+    /**
+     * At least one receiver has contacted the server. [ready] repeats what the Ready screen shows.
+     * [completedDownloads] counts distinct receiver IPs that received the whole file (or a Range
+     * request that reached its end).
+     */
+    data class Active(val ready: Ready, val clients: List<ClientProgress>, val completedDownloads: Int = 0) : ShareState()
 
     data class Stopped(val reason: String) : ShareState()
     data class Error(val reason: String) : ShareState()

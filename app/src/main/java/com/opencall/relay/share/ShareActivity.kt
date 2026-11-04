@@ -198,8 +198,8 @@ class ShareActivity : AppCompatActivity() {
             ShareState.Idle -> showIntro()
             ShareState.Preparing -> showBusy("Preparing the app file…")
             ShareState.StartingHotspot -> showBusy("Starting the Wi-Fi hotspot…")
-            is ShareState.Ready -> showReady(state, emptyList())
-            is ShareState.Active -> showReady(state.ready, state.clients)
+            is ShareState.Ready -> showReady(state, emptyList(), 0)
+            is ShareState.Active -> showReady(state.ready, state.clients, state.completedDownloads)
             is ShareState.Stopped -> showEnded(state.reason, isError = false)
             is ShareState.Error -> showEnded(state.reason, isError = true)
         }
@@ -241,7 +241,7 @@ class ShareActivity : AppCompatActivity() {
         contentBox.addView(body(reason, palette.textSecondary, 15f))
     }
 
-    private fun showReady(ready: ShareState.Ready, clients: List<ClientProgress>) {
+    private fun showReady(ready: ShareState.Ready, clients: List<ClientProgress>, completedDownloads: Int) {
         // Step switch
         val switchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val wifiBtn = makeButton("1  Join Wi-Fi", filled = step == Step.WIFI) { step = Step.WIFI; render(ShareSession.state) }
@@ -293,6 +293,9 @@ class ShareActivity : AppCompatActivity() {
         if (clients.isNotEmpty()) {
             val box = card()
             box.addView(body("${clients.size} connected", palette.ok, 16f))
+            if (completedDownloads > 0) {
+                box.addView(body("Sent to $completedDownloads ${if (completedDownloads == 1) "phone" else "phones"}", palette.ok, 16f))
+            }
             clients.forEachIndexed { i, c ->
                 val line = when {
                     c.active -> "Phone ${i + 1}: downloading ${percent(c)}%"

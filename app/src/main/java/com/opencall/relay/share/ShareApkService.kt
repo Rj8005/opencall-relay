@@ -41,6 +41,7 @@ class ShareApkService : Service() {
         private const val IDLE_TIMEOUT_MS = 10 * 60_000L
         private const val HARD_CAP_MS = 30 * 60_000L
         private const val WATCHDOG_INTERVAL_MS = 15_000L
+        private const val NOTIF_MIN_INTERVAL_MS = 1_000L
         private const val ACTIVITY_CLASS = "com.opencall.relay.share.ShareActivity"
 
         @Volatile var isRunning = false
@@ -72,6 +73,9 @@ class ShareApkService : Service() {
     private var stopping = false
     private var startedAtMs = 0L
     private var readyAtMs = 0L
+    private var postedNotificationText = ""
+    private var pendingNotificationText: String? = null
+    private var lastNotificationAtMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -174,7 +178,7 @@ class ShareApkService : Service() {
         override fun onHotspotReady(info: HotspotInfo) {
             if (stopping) return
             val file = apk ?: return
-            val srv = ApkHttpServer(info.address, file) { clients -> onClients(clients) }
+            val srv = ApkHttpServer(info.address, file) { clients, completed -> onClients(clients, completed) }
             try {
                 srv.start()
             } catch (e: Exception) {
@@ -197,7 +201,7 @@ class ShareApkService : Service() {
             readyAtMs = SystemClock.elapsedRealtime()
             acquireWakeLock()
             ShareSession.set(r)
-            updateNotification("Hotspot is on. Tap to show the codes.")
+            postNotification(readyNotificationText(0))
             startWatchdog()
             Log.d("OFFTRACE", "SHARE: ready port=${srv.port} sha=${file.sha256Hex.take(12)}")
         }
@@ -212,10 +216,47 @@ class ShareApkService : Service() {
     }
 
     /** Called from the HTTP worker threads. */
-    private fun onClients(clients: List<ClientProgress>) {
+    private fun onClients(clients: List<ClientProgress>, completed: Int) {
         val r = ready ?: return
         if (stopping) return
-        ShareSession.set(if (clients.isEmpty()) r else ShareState.Active(r, clients))
+        ShareSession.set(if (clients.isEmpty()) r else ShareState.Active(r, clients, completed))
+        main.post { requestNotificationText(readyNotificationText(completed)) }
+    }
+
+    private fun readyNotificationText(completed: Int): String =
+        if (completed <= 0) "Hotspot is on. Tap to show the codes."
+        else "Sent to $completed ${if (completed == 1) "phone" else "phones"}. Tap to show the codes."
+
+    /** Main thread. Notification text changes are posted at most once per [NOTIF_MIN_INTERVAL_MS]; a change
+     *  inside the window is held and posted when the window ends, so the last text always lands. */
+    private fun requestNotificationText(text: String) {
+        if (stopping) return
+        if (text == postedNotificationText) {
+            pendingNotificationText = null
+            main.removeCallbacks(notificationRunnable)
+            return
+        }
+        val wait = NOTIF_MIN_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastNotificationAtMs)
+        if (wait <= 0L) {
+            postNotification(text)
+        } else {
+            pendingNotificationText = text
+            main.removeCallbacks(notificationRunnable)
+            main.postDelayed(notificationRunnable, wait)
+        }
+    }
+
+    private val notificationRunnable = Runnable {
+        val text = pendingNotificationText
+        pendingNotificationText = null
+        if (text != null) postNotification(text)
+    }
+
+    private fun postNotification(text: String) {
+        if (stopping) return
+        postedNotificationText = text
+        lastNotificationAtMs = SystemClock.elapsedRealtime()
+        updateNotification(text)
     }
 
     // ── timers ──────────────────────────────────────────────────────────────
@@ -254,6 +295,8 @@ class ShareApkService : Service() {
     // ── teardown ────────────────────────────────────────────────────────────
 
     private fun teardown() {
+        main.removeCallbacks(notificationRunnable)
+        pendingNotificationText = null
         watchdog?.let { main.removeCallbacks(it) }
         watchdog = null
         try { server?.stop() } catch (_: Exception) {}

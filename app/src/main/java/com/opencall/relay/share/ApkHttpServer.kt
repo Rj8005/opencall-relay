@@ -29,12 +29,12 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * [onClients] runs on worker threads, at most every [PROGRESS_NOTIFY_MS]
  * except for start/finish of a download, with a snapshot of every receiver
- * seen so far.
+ * seen so far and the number of distinct receivers that completed the file.
  */
 class ApkHttpServer(
     private val bindAddress: InetAddress,
     private val apk: ShareApkResult.Ready,
-    private val onClients: (List<ClientProgress>) -> Unit
+    private val onClients: (List<ClientProgress>, Int) -> Unit
 ) {
 
     companion object {
@@ -76,6 +76,7 @@ class ApkHttpServer(
     private val openConnections = AtomicInteger(0)
     private val downloadsInFlight = AtomicInteger(0)
     private val downloads = ConcurrentHashMap<Socket, DownloadTrack>()
+    private val completedClients: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var watchdog: ScheduledExecutorService? = null
     private val clients = ConcurrentHashMap<String, ClientProgress>()
     private val lastLogAtMs = ConcurrentHashMap<String, Long>()
@@ -331,6 +332,9 @@ class ApkHttpServer(
             downloads.remove(s)
             downloadsInFlight.decrementAndGet()
             val completed = start + sent >= size
+            if (completed && completedClients.add(ip)) {
+                Log.d("OFFTRACE", "SHARE: completed client=$ip total=${completedClients.size}")
+            }
             updateClient(ip, force = true) { c -> c.copy(active = false, completed = completed || c.completed) }
             Log.d("OFFTRACE", "SHARE: download ended client=$ip sent=$sent of=$length complete=$completed")
         }
@@ -437,6 +441,6 @@ ol{padding-left:20px}li{margin:8px 0}
             if (!force && now - lastNotifyAtMs < PROGRESS_NOTIFY_MS) return
             lastNotifyAtMs = now
         }
-        onClients(clients.values.sortedBy { it.id })
+        onClients(clients.values.sortedBy { it.id }, completedClients.size)
     }
 }
