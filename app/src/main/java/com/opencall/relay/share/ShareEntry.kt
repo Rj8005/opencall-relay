@@ -22,6 +22,9 @@ object ShareEntry {
     private const val APK_MIME = "application/vnd.android.package-archive"
     private const val COPY_BUFFER_BYTES = 64 * 1024
 
+    /** Flip to true once OpenCall has a live Play listing; until then the text-only fallback links nowhere. */
+    private const val PLAY_LISTING_LIVE = false
+
     fun shareViaSheet(context: Context) {
         val appContext = context.applicationContext
         val main = Handler(Looper.getMainLooper())
@@ -92,8 +95,12 @@ object ShareEntry {
             type = "text/plain"
             putExtra(
                 Intent.EXTRA_TEXT,
-                "$lead Install OpenCall from Google Play instead: " +
-                    "https://play.google.com/store/apps/details?id=${context.packageName}"
+                if (PLAY_LISTING_LIVE) {
+                    "$lead Install OpenCall from Google Play instead: " +
+                        "https://play.google.com/store/apps/details?id=${context.packageName}"
+                } else {
+                    "$lead OpenCall is not on Google Play yet — ask the sender to share the installer in person."
+                }
             )
         }
 }
