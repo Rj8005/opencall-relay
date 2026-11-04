@@ -42,7 +42,8 @@ class ApkHttpServer(
         private const val MAX_HEADER_BYTES = 8 * 1024
         private const val READ_TIMEOUT_MS = 15_000
         private const val BUFFER_BYTES = 64 * 1024
-        private const val MAX_DOWNLOADS = 4
+        /** Concurrent APK downloads served at once; further requests get the 503 page. */
+        private const val MAX_CONCURRENT_DOWNLOADS = 8
         private const val MAX_CONNECTIONS = 16
         private const val PROGRESS_NOTIFY_MS = 250L
         private const val LOG_INTERVAL_MS = 1_000L
@@ -282,7 +283,7 @@ class ApkHttpServer(
             logRequest(method, target, ip, status)
             return
         }
-        if (downloadsInFlight.incrementAndGet() > MAX_DOWNLOADS) {
+        if (downloadsInFlight.incrementAndGet() > MAX_CONCURRENT_DOWNLOADS) {
             downloadsInFlight.decrementAndGet()
             respondText(out, 503, "Service Unavailable", "Too many downloads right now. Try again in a moment.", false, listOf("Retry-After: 5"))
             logRequest(method, target, ip, 503)
