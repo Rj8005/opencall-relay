@@ -173,7 +173,7 @@ class ShareHotspotController(
             abortWith("The hotspot isn't password protected, so it can't be shared safely.")
             return
         }
-        Log.d("OFFTRACE", "SHARE: hotspot up security=$security band=${cfg.band}")
+        Log.d("OFFTRACE", "SHARE: hotspot up security=$security band=n/a")
         pollForAddress(ssid, pass, security, SystemClock.elapsedRealtime())
     }
 
