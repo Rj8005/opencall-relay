@@ -62,6 +62,7 @@ class ShareActivity : AppCompatActivity() {
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private lateinit var otherWayButton: Button
+    private lateinit var bluetoothButton: Button
     private lateinit var settingsButton: Button
 
     private var step = Step.WIFI
@@ -131,8 +132,9 @@ class ShareActivity : AppCompatActivity() {
         startButton = makeButton("Start sharing", filled = true) { onStartClicked() }
         stopButton = makeButton("Stop sharing", filled = true) { onStopClicked() }
         settingsButton = makeButton("Open app settings", filled = false) { openAppSettings() }
+        bluetoothButton = makeButton("Send via Bluetooth", filled = false) { ShareEntry.shareViaBluetooth(this) }
         otherWayButton = makeButton("Send another way", filled = false) { ShareEntry.shareViaSheet(this) }
-        listOf(startButton, stopButton, settingsButton, otherWayButton).forEach { b ->
+        listOf(startButton, stopButton, settingsButton, bluetoothButton, otherWayButton).forEach { b ->
             column.addView(b, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
             ).apply { topMargin = dp(10) })
@@ -197,7 +199,7 @@ class ShareActivity : AppCompatActivity() {
         when (state) {
             ShareState.Idle -> showIntro()
             ShareState.Preparing -> showBusy("Preparing the app file…")
-            ShareState.StartingHotspot -> showBusy("Starting the Wi-Fi hotspot…")
+            ShareState.StartingHotspot -> showBusy("Starting the share network…")
             is ShareState.Ready -> showReady(state, emptyList(), 0)
             is ShareState.Active -> showReady(state.ready, state.clients, state.completedDownloads)
             is ShareState.Stopped -> showEnded(state.reason, isError = false)
@@ -209,6 +211,7 @@ class ShareActivity : AppCompatActivity() {
         startButton.visibility = if (!running && unsupportedReason == null) View.VISIBLE else View.GONE
         startButton.text = if (state is ShareState.Stopped || state is ShareState.Error) "Share again" else "Start sharing"
         settingsButton.visibility = if (showSettingsButton && !running) View.VISIBLE else View.GONE
+        bluetoothButton.visibility = if (!running) View.VISIBLE else View.GONE
         noticeText.text = notice ?: ""
         noticeText.visibility = if (notice.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
@@ -272,6 +275,10 @@ class ShareActivity : AppCompatActivity() {
             if (step == Step.WIFI) "Code 1: join this phone's Wi-Fi (${ready.ssid})" else "Code 2: open the download page",
             palette.textSecondary, 14f
         ).apply { gravity = Gravity.CENTER })
+        contentBox.addView(body(
+            "Sharing over ${if (ready.engine == ShareEngine.WIFI_DIRECT) "Wi-Fi Direct" else "Hotspot"}",
+            palette.textMuted, 13f
+        ).apply { gravity = Gravity.CENTER })
 
         // URL, fingerprint, version/size
         contentBox.addView(TextView(this).apply {
@@ -290,9 +297,10 @@ class ShareActivity : AppCompatActivity() {
         ).apply { gravity = Gravity.CENTER })
 
         // Connected / progress
-        if (clients.isNotEmpty()) {
+        val engineCount = ready.engineClients ?: 0
+        if (clients.isNotEmpty() || engineCount > 0) {
             val box = card()
-            box.addView(body("${clients.size} connected", palette.ok, 16f))
+            box.addView(body("${maxOf(engineCount, clients.size)} connected", palette.ok, 16f))
             if (completedDownloads > 0) {
                 box.addView(body("Sent to $completedDownloads ${if (completedDownloads == 1) "phone" else "phones"}", palette.ok, 16f))
             }
@@ -311,8 +319,13 @@ class ShareActivity : AppCompatActivity() {
 
         // Receiver instructions + trust line
         val help = card()
+        val joinHint = if (ready.engine == ShareEngine.WIFI_DIRECT) {
+            "Scan code 1 with the camera and join (the network name starts with DIRECT-); if asked, "
+        } else {
+            "Scan code 1 with the camera and join; if asked, "
+        }
         help.addView(body(
-            "On the other phone: turn off mobile data. Scan code 1 with the camera and join; if asked, " +
+            "On the other phone: turn off mobile data. " + joinHint +
                 "choose to stay connected. Then scan code 2 (or type the address) and download. " +
                 "Allow your browser to install apps when asked.",
             palette.textPrimary, 14f
@@ -330,7 +343,10 @@ class ShareActivity : AppCompatActivity() {
         if (c.totalBytes <= 0L) 0 else ((c.bytesSent * 100L) / c.totalBytes).toInt().coerceIn(0, 100)
 
     private fun ensureQrFor(ready: ShareState.Ready) {
-        if (qrFor == ready && qrWifi != null) return
+        val cached = qrFor
+        if (qrWifi != null && cached != null && cached.ssid == ready.ssid && cached.passphrase == ready.passphrase &&
+            cached.securityType == ready.securityType && cached.url == ready.url
+        ) return
         val side = minOf(resources.displayMetrics.widthPixels - dp(40 + 24), dp(300))
         qrWifi = ShareQrBuilder.render(ShareQrBuilder.wifiPayload(ready.securityType, ready.ssid, ready.passphrase), side)
         qrPage = ShareQrBuilder.render(ShareQrBuilder.urlPayload(ready.url), side)
@@ -340,8 +356,8 @@ class ShareActivity : AppCompatActivity() {
     // ── actions ─────────────────────────────────────────────────────────────
 
     private fun computeUnsupportedReason(): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return "Sharing over Wi-Fi needs Android 11 or newer."
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "Sharing over Wi-Fi needs Android 10 or newer."
         }
         val splits = applicationInfo.splitSourceDirs
         if (splits != null && splits.isNotEmpty()) {
