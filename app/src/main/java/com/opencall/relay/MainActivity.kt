@@ -239,12 +239,29 @@ class MainActivity : AppCompatActivity() {
         )
         // PART 2.1: same AppShell.buildTopBar() call OfflineCallActivity.kt:2911
         // makes — one header-rendering code path for all three tabs now.
-        binding.dashboardTopBarSlot.addView(
-            AppShell.buildTopBar(this) {
-                startActivity(Intent(this, SettingsActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                })
-            }
+        val topBar = AppShell.buildTopBar(this) {
+            startActivity(Intent(this, SettingsActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            })
+        }
+        binding.dashboardTopBarSlot.addView(topBar)
+        // Share OpenCall: a one-tap entry in the shared header, just left of the Settings gear (the last
+        // child). Launches ShareActivity directly; ShareApkService refuses with a reason when it can't run.
+        val density = resources.displayMetrics.density
+        topBar.addView(
+            android.widget.TextView(this).apply {
+                text = "⇧"
+                textSize = 20f
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                setPadding((12 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                contentDescription = "Share OpenCall"
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity, com.opencall.relay.share.ShareActivity::class.java))
+                }
+            },
+            topBar.childCount - 1
         )
 
         // PART 1.4: process-death/first-launch restore — see AppShell.restoreTab's
