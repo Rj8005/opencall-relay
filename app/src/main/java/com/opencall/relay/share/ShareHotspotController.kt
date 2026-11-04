@@ -47,7 +47,9 @@ class ShareHotspotController(
         private val NON_HOTSPOT_PREFIXES = listOf(
             "lo", "rmnet", "ccmni", "v4-", "clat", "dummy", "tun", "ppp", "ipsec", "p2p", "bt-pan", "rev_"
         )
-        private val PREFERRED_PREFIXES = listOf("ap", "swlan", "wlan")
+        /** Preferred when several candidates remain: ap*, softap*, swlan*, wlan1*, wlan2*. */
+        private val PREFERRED_PREFIXES = listOf("ap", "softap", "swlan", "wlan1", "wlan2")
+        private const val IFACE_LOG_INTERVAL_MS = 1_000L
 
         fun failureReason(code: Int): String = when (code) {
             WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL ->
@@ -72,6 +74,11 @@ class ShareHotspotController(
 
     /** Main thread. Ignored while a start is pending or a reservation is held (one reservation only). */
     fun start() {
+        Log.d(
+            "OFFTRACE",
+            "SHARE: iface rules exclude=[loopback, down, any iface of a connected network, prefixes ${NON_HOTSPOT_PREFIXES.joinToString(",") { "$it*" }}] " +
+                "require=[site-local IPv4, not wildcard] prefer=[${PREFERRED_PREFIXES.joinToString(",") { "$it*" }}]"
+        )
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             Log.d("OFFTRACE", "SHARE: hotspot unsupported sdk=${Build.VERSION.SDK_INT}")
             callbacks.onHotspotFailed("Sharing over Wi-Fi needs Android 11 or newer.")
@@ -228,15 +235,23 @@ class ShareHotspotController(
         try {
             val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
             for (ni in ifaces) {
-                if (!ni.isUp || ni.isLoopback) continue
                 val name = ni.name ?: continue
-                if (name in networkIfaces) continue
-                if (NON_HOTSPOT_PREFIXES.any { name.startsWith(it) }) continue
-                for (addr in ni.inetAddresses) {
-                    if (addr is Inet4Address && addr.isSiteLocalAddress && !addr.isAnyLocalAddress) {
-                        candidates.add(name to addr)
-                    }
+                val up = ni.isUp
+                val loopback = ni.isLoopback
+                val siteLocal = ni.inetAddresses.toList()
+                    .filterIsInstance<Inet4Address>()
+                    .filter { it.isSiteLocalAddress && !it.isAnyLocalAddress }
+                val prefixHit = NON_HOTSPOT_PREFIXES.firstOrNull { name.startsWith(it) }
+                val reason: String? = when {
+                    loopback || name == "lo" -> "loopback"
+                    !up -> "down"
+                    name in networkIfaces -> "owned-by-connected-network"
+                    prefixHit != null -> "excluded-prefix:$prefixHit*"
+                    siteLocal.isEmpty() -> "no-site-local-ipv4"
+                    else -> null
                 }
+                logIface(name, up, loopback, siteLocal.firstOrNull(), reason)
+                if (reason == null) siteLocal.forEach { candidates.add(name to it) }
             }
         } catch (e: Exception) {
             Log.w("OFFTRACE", "SHARE: interface scan failed ${e.javaClass.simpleName}")
@@ -244,7 +259,26 @@ class ShareHotspotController(
         }
         val preferred = candidates.firstOrNull { (name, _) -> PREFERRED_PREFIXES.any { name.startsWith(it) } }
         val chosen = preferred ?: candidates.firstOrNull() ?: return null
-        Log.d("OFFTRACE", "SHARE: hotspot iface=${chosen.first} candidates=${candidates.size} excluded=${networkIfaces.size}")
+        Log.d(
+            "OFFTRACE",
+            "SHARE: hotspot iface chosen=${chosen.first} preferred=${preferred != null} " +
+                "candidates=${candidates.joinToString(",") { it.first }} excludedNetworks=${networkIfaces.size}"
+        )
         return chosen.second
+    }
+
+    private val ifaceLastLoggedAtMs = HashMap<String, Long>()
+
+    /** One line per interface, at most once per second each (the address poll runs every 250 ms). */
+    private fun logIface(name: String, up: Boolean, loopback: Boolean, siteLocal: Inet4Address?, excludedReason: String?) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - (ifaceLastLoggedAtMs[name] ?: 0L) < IFACE_LOG_INTERVAL_MS) return
+        ifaceLastLoggedAtMs[name] = now
+        val masked = siteLocal?.address?.let { "${it[0].toInt() and 0xFF}.${it[1].toInt() and 0xFF}.x.x" } ?: "none"
+        Log.d(
+            "OFFTRACE",
+            "SHARE: iface name=$name up=$up loopback=$loopback siteLocalV4=$masked " +
+                (if (excludedReason != null) "excluded=$excludedReason" else "candidate")
+        )
     }
 }
