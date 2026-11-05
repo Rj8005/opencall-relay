@@ -111,8 +111,7 @@ class MeshSigner(
         const val STRICT_SIGNING = true
 
         const val REPLAY_WINDOW_SEC = 120L
-        private const val TIMESTAMP_BYTES = 4
-        const val SIGNATURE_TRAILER_BYTES = TIMESTAMP_BYTES + OfflineIdentity.SIGNATURE_BYTES // 68
+        const val SIGNATURE_TRAILER_BYTES = WireSigning.TRAILER_BYTES // 68
 
         private const val SEEN_SIG_CAPACITY = 512
         private const val PENDING_QUEUE_CAPACITY = 32
@@ -173,23 +172,13 @@ class MeshSigner(
 
         /** Exact bytes covered by a signature — see class doc for why timestamp
          *  is INSIDE this, not appended alongside it unsigned. */
-        fun buildSignedMaterial(srcId: Long, dstId: Long, type: Byte, timestamp: Long, payload: ByteArray): ByteArray {
-            val buf = ByteBuffer.allocate(8 + 8 + 1 + 4 + payload.size)
-            buf.putLong(srcId)
-            buf.putLong(dstId)
-            buf.put(type)
-            buf.putInt((timestamp and 0xFFFFFFFFL).toInt())
-            buf.put(payload)
-            return buf.array()
-        }
+        fun buildSignedMaterial(srcId: Long, dstId: Long, type: Byte, timestamp: Long, payload: ByteArray): ByteArray =
+            WireSigning.buildSignedMaterial(srcId, dstId, type, timestamp, payload)
 
         /** SHA-256(pubkey)[0..8] as a big-endian Long — the same self-certifying
          *  formula as [OfflineIdentity]'s nodeId derivation, applied to an
          *  arbitrary (not necessarily local) pubkey. */
-        fun deriveNodeId(pubkey: ByteArray): Long {
-            val hash = MessageDigest.getInstance("SHA-256").digest(pubkey)
-            return ByteBuffer.wrap(hash, 0, 8).long
-        }
+        fun deriveNodeId(pubkey: ByteArray): Long = WireSigning.deriveNodeId(pubkey)
 
         /** Checks BOTH directions of skew (too old OR too far in the future) —
          *  see class doc's REPLAY PROTECTION section for why a generous
@@ -204,18 +193,7 @@ class MeshSigner(
          *  for anything shorter than the trailer — A5: a trailer-less carried
          *  payload is NEVER accepted, not even under STRICT_SIGNING=false (see
          *  [verifyCarried], which never consults that flag). */
-        data class SplitCarriedTrailer(val innerPayload: ByteArray, val timestampSec: Long, val signature: ByteArray)
-
-        fun splitCarriedTrailer(payload: ByteArray): SplitCarriedTrailer? {
-            if (payload.size < SIGNATURE_TRAILER_BYTES) return null
-            val splitAt = payload.size - SIGNATURE_TRAILER_BYTES
-            val inner = payload.copyOfRange(0, splitAt)
-            val trailer = ByteBuffer.wrap(payload, splitAt, SIGNATURE_TRAILER_BYTES)
-            val timestamp = trailer.int.toLong() and 0xFFFFFFFFL
-            val sig = ByteArray(OfflineIdentity.SIGNATURE_BYTES)
-            trailer.get(sig)
-            return SplitCarriedTrailer(inner, timestamp, sig)
-        }
+        fun splitCarriedTrailer(payload: ByteArray): WireSigning.SplitTrailer? = WireSigning.splitTrailer(payload)
 
         /** PART A: verifies a carried frame's signature against an EXPLICIT
          *  [pubkey] — pure, no replay-window check (A3: a carried SOS is
@@ -228,7 +206,7 @@ class MeshSigner(
             originId: Long,
             finalDstId: Long,
             innerType: Byte,
-            split: SplitCarriedTrailer,
+            split: WireSigning.SplitTrailer,
             pubkey: ByteArray
         ): Boolean {
             val signedMaterial = buildSignedMaterial(originId, finalDstId, innerType, split.timestampSec, split.innerPayload)
@@ -356,11 +334,7 @@ class MeshSigner(
         val timestamp = System.currentTimeMillis() / 1000L
         val signedMaterial = buildSignedMaterial(localNodeId, dst, type, timestamp, payload)
         val sig = OfflineIdentity.sign(context, signedMaterial)
-        val buf = ByteBuffer.allocate(payload.size + SIGNATURE_TRAILER_BYTES)
-        buf.put(payload)
-        buf.putInt((timestamp and 0xFFFFFFFFL).toInt())
-        buf.put(sig)
-        return buf.array()
+        return WireSigning.appendTrailer(payload, timestamp, sig)
     }
 
     // ── Inbound ──────────────────────────────────────────────────────────────
@@ -370,7 +344,8 @@ class MeshSigner(
     fun verifyIncoming(header: MeshFrame.Header, payload: ByteArray, fromLink: PeerLink): VerifyResult {
         if (!isSignedType(header.type)) return VerifyResult.Accepted(payload)
 
-        if (payload.size < SIGNATURE_TRAILER_BYTES) {
+        val split = WireSigning.splitTrailer(payload)
+        if (split == null) {
             return if (STRICT_SIGNING) {
                 Log.w(
                     "OFFTRACE",
@@ -383,12 +358,9 @@ class MeshSigner(
             }
         }
 
-        val splitAt = payload.size - SIGNATURE_TRAILER_BYTES
-        val inner = payload.copyOfRange(0, splitAt)
-        val trailer = ByteBuffer.wrap(payload, splitAt, SIGNATURE_TRAILER_BYTES)
-        val timestamp = trailer.int.toLong() and 0xFFFFFFFFL
-        val sig = ByteArray(OfflineIdentity.SIGNATURE_BYTES)
-        trailer.get(sig)
+        val inner = split.innerPayload
+        val timestamp = split.timestampSec
+        val sig = split.signature
 
         val nowSec = System.currentTimeMillis() / 1000L
         val skew = nowSec - timestamp
@@ -504,16 +476,14 @@ class MeshSigner(
      *  intercept, which runs before routeFrame (see OfflineMediaTransport —
      *  HELLO never reaches routeFrame at all). */
     fun verifyHello(header: MeshFrame.Header, payload: ByteArray): DecodedHello? {
-        val hasTrailer = payload.size >= SIGNATURE_TRAILER_BYTES
+        val helloSplit = WireSigning.splitTrailer(payload)
         val inner: ByteArray
         val timestamp: Long
         val sig: ByteArray?
-        if (hasTrailer) {
-            val splitAt = payload.size - SIGNATURE_TRAILER_BYTES
-            inner = payload.copyOfRange(0, splitAt)
-            val trailer = ByteBuffer.wrap(payload, splitAt, SIGNATURE_TRAILER_BYTES)
-            timestamp = trailer.int.toLong() and 0xFFFFFFFFL
-            sig = ByteArray(OfflineIdentity.SIGNATURE_BYTES).also { trailer.get(it) }
+        if (helloSplit != null) {
+            inner = helloSplit.innerPayload
+            timestamp = helloSplit.timestampSec
+            sig = helloSplit.signature
         } else {
             if (STRICT_SIGNING) {
                 Log.w("OFFTRACE", "SIG: hello REJECTED ${MeshFrame.hex(header.srcId)} — no signature trailer")
