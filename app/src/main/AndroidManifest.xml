@@ -331,6 +331,13 @@
                 android:resource="@xml/attachment_file_paths" />
         </provider>
 
+        <!-- Developer tool: measures the Bluetooth LE link (see ble/BleLinkTestActivity). Not exported;
+             opened from a row in Settings. -->
+        <activity
+            android:name=".ble.BleLinkTestActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Share OpenCall: the "Share the app" screen — send the app's own APK by Bluetooth or the system
              share sheet (see share/ShareActivity). Not exported; launched from the "Bring someone in" card,
              Settings and the main header. -->

@@ -61,6 +61,45 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.tvDeleteAccount.setOnClickListener { confirmDeleteAccount() }
         addShareRow()
+        addBleLinkTestRow()
+    }
+
+    /** Developer tool entry: a row right under "Share OpenCall" (same card look) that opens the Bluetooth link
+     *  test screen. Built in code like [addShareRow] so activity_settings.xml stays untouched. */
+    private fun addBleLinkTestRow() {
+        val anchor = binding.rowOfflineMeshSettings
+        val parent = anchor.parent as? android.widget.LinearLayout ?: return
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setBackgroundResource(com.opencall.relay.R.drawable.card_bg)
+            setPadding(pad, pad, pad, pad)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, com.opencall.relay.ble.BleLinkTestActivity::class.java))
+            }
+        }
+        row.addView(android.widget.TextView(this).apply {
+            text = "Bluetooth link test (developer)"
+            textSize = 14f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, com.opencall.relay.R.color.text_primary))
+        }, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(android.widget.TextView(this).apply {
+            text = "›"
+            textSize = 18f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, com.opencall.relay.R.color.text_secondary))
+        })
+        // The share row sits directly after the anchor; this one goes after it.
+        parent.addView(
+            row,
+            parent.indexOfChild(anchor) + 2,
+            android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (20 * density).toInt() }
+        )
     }
 
     /** Share OpenCall: a row under "Offline mesh settings" built here (same card look as that row) rather
