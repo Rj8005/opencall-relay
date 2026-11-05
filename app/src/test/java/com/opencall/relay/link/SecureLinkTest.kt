@@ -12,6 +12,7 @@ import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
+import com.opencall.relay.vectors.VectorFiles
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -315,6 +316,28 @@ class SecureLinkTest {
         dump("k_r2i", kR2i)
         dump("record0 (plaintext 'hello')", rec1)
         dump("record1 (plaintext 00..1f)", rec2)
+
+        VectorFiles.write("securelink-v1.json", linkedMapOf<String, Any?>(
+            "schema" to "ocp-securelink-vectors/1",
+            "generatedBy" to "app/src/test/java/com/opencall/relay/link/SecureLinkTest.kt",
+            "spec" to "docs/ocp-ble-link-v1.md",
+            "initiator" to linkedMapOf(
+                "identitySeedHex" to hex(identitySeedI), "ephemeralSeedHex" to hex(ephSeedI),
+                "edPubHex" to hex(idI.edPub), "nodeIdHex" to String.format("%016x", idI.nodeId), "ephemeralPubHex" to hex(ephI)
+            ),
+            "responder" to linkedMapOf(
+                "identitySeedHex" to hex(identitySeedR), "ephemeralSeedHex" to hex(ephSeedR),
+                "edPubHex" to hex(idR.edPub), "nodeIdHex" to String.format("%016x", idR.nodeId), "ephemeralPubHex" to hex(ephR)
+            ),
+            "hs1Hex" to hex(hs1), "hs2Hex" to hex(hs2), "hs3Hex" to hex(hs3),
+            "transcriptHashHex" to hex(th), "sharedSecretHex" to hex(shared),
+            "keyInitiatorToResponderHex" to hex(kI2r), "keyResponderToInitiatorHex" to hex(kR2i),
+            "records" to listOf(
+                linkedMapOf("direction" to "initiator->responder", "counter" to 0, "plaintextHex" to hex(msg1), "recordHex" to hex(rec1)),
+                linkedMapOf("direction" to "initiator->responder", "counter" to 1, "plaintextHex" to hex(msg2), "recordHex" to hex(rec2)),
+                linkedMapOf("direction" to "responder->initiator", "counter" to 0, "plaintextHex" to hex(msg1), "recordHex" to hex(back))
+            )
+        ))
     }
 
     @Test
