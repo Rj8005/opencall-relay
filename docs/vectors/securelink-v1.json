@@ -1,0 +1,46 @@
+{
+  "schema": "ocp-securelink-vectors/1",
+  "generatedBy": "app/src/test/java/com/opencall/relay/link/SecureLinkTest.kt",
+  "spec": "docs/ocp-ble-link-v1.md",
+  "initiator": {
+    "identitySeedHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "ephemeralSeedHex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "edPubHex": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+    "nodeIdHex": "65b60673d6ed884b",
+    "ephemeralPubHex": "79a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51a"
+  },
+  "responder": {
+    "identitySeedHex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "ephemeralSeedHex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "edPubHex": "cd14b37f956e953194ff7fb73b3d81dcc561d61a7538094b7c3e1a643ee5f3aa",
+    "nodeIdHex": "519cae93e93ad011",
+    "ephemeralPubHex": "dc2cca31e8e43bbd91dff7e475cca3347eb478107d5bd765aba4ae4a30c35d44"
+  },
+  "hs1Hex": "4f4350420179a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51a65b60673d6ed884b79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad04966456ba16e5dfe23abf90ac95c54e748bf6b9af2013fe2d5025eeb2fa5b9009016f9a60d729f0466f78ca710704fd78a3a010a2f826ae3c57951f329d9459f38806",
+  "hs2Hex": "4f43504201dc2cca31e8e43bbd91dff7e475cca3347eb478107d5bd765aba4ae4a30c35d44519cae93e93ad011cd14b37f956e953194ff7fb73b3d81dcc561d61a7538094b7c3e1a643ee5f3aa55049221f061943a51fe7d9cdc10f5fef9497e57721ad371d48fb153a30592a30cbde91011ade4861a4b48547ee72c18671cdafbec6fe102300c5d3bb6f77400",
+  "hs3Hex": "001b27c03a4213c1936394bc4e40cbf6efe2b9cf4266d2937711e831cbe89186dde6c9fa696ab7411929e1dac132f6e73c6116a6fabf600bbe784590bdf51e01",
+  "transcriptHashHex": "6eea4dc6ccaf78a67703fddc93d814a732fedef364c9f68e8c5ffccb2c0e8fb9",
+  "sharedSecretHex": "bb9c6312862aa50c61988db42bfbaf6c7c8dc070d12cb63e52c8c73747dc6b31",
+  "keyInitiatorToResponderHex": "2dc74a8255532be2afee390ca7b80d187319f40af9389f1970fdb628776d15cc",
+  "keyResponderToInitiatorHex": "bfda49df73010af2753d789fa5722c1b0d4749202a174c42347157fe7b5d03ca",
+  "records": [
+    {
+      "direction": "initiator->responder",
+      "counter": 0,
+      "plaintextHex": "68656c6c6f",
+      "recordHex": "0015ab32e86530292afda907140440d9517254458dffac"
+    },
+    {
+      "direction": "initiator->responder",
+      "counter": 1,
+      "plaintextHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "recordHex": "0030fc4a2207324af901ab9c96a140100b3fd71aef337b65a1d1113389ae485e18faa37ddbab8c4c6c618ca2cd5352eedee3"
+    },
+    {
+      "direction": "responder->initiator",
+      "counter": 0,
+      "plaintextHex": "68656c6c6f",
+      "recordHex": "0015142923f792ae31f1aaa007cff1f9730b54b217a0c5"
+    }
+  ]
+}

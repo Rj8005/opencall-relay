@@ -1,0 +1,1915 @@
+{
+  "schema": "ocp-wire-vectors/1",
+  "wireVersion": 3,
+  "generatedBy": "app/src/test/java/com/opencall/relay/vectors/WireVectorsTest.kt",
+  "nowSec": 1760000000,
+  "constants": {
+    "headerSize": 23,
+    "trailerBytes": 68,
+    "replayWindowSec": 120,
+    "seenSignatureCapacity": 512,
+    "ttlBroadcast": 6,
+    "ttlUnicast": 8,
+    "broadcastId": "ffffffffffffffff",
+    "pendingId": "fffffffffffffffe",
+    "unsignedTypes": [
+      1,
+      2,
+      3,
+      37,
+      38,
+      39,
+      40
+    ]
+  },
+  "identities": {
+    "alice": {
+      "seedHex": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+      "pubkeyHex": "e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0",
+      "nodeIdHex": "c945cbf2a5602002",
+      "nodeIdDecimal": "-3943521655675936766"
+    },
+    "bob": {
+      "seedHex": "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+      "pubkeyHex": "882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd",
+      "nodeIdHex": "b4cb4b93c4027ce3",
+      "nodeIdDecimal": "-5419154628589486877"
+    }
+  },
+  "limits": [
+    {
+      "type": 1,
+      "isSigned": false,
+      "basePayloadMax": 4096,
+      "wireMax": 4096
+    },
+    {
+      "type": 2,
+      "isSigned": false,
+      "basePayloadMax": 262144,
+      "wireMax": 262144
+    },
+    {
+      "type": 3,
+      "isSigned": false,
+      "basePayloadMax": 4096,
+      "wireMax": 4096
+    },
+    {
+      "type": 4,
+      "isSigned": true,
+      "basePayloadMax": 4096,
+      "wireMax": 4164
+    },
+    {
+      "type": 5,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 6,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 7,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 8,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 9,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 10,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 11,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 12,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 13,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 14,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 15,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 16,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 17,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 18,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 19,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 20,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 21,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 22,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 23,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 24,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 25,
+      "isSigned": true,
+      "basePayloadMax": 4138,
+      "wireMax": 4206
+    },
+    {
+      "type": 26,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 27,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 28,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 29,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 30,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 31,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 32,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 33,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 34,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 35,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 36,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 37,
+      "isSigned": false,
+      "basePayloadMax": 262152,
+      "wireMax": 262152
+    },
+    {
+      "type": 38,
+      "isSigned": false,
+      "basePayloadMax": 4104,
+      "wireMax": 4104
+    },
+    {
+      "type": 39,
+      "isSigned": false,
+      "basePayloadMax": 4096,
+      "wireMax": 4096
+    },
+    {
+      "type": 40,
+      "isSigned": false,
+      "basePayloadMax": 262144,
+      "wireMax": 262144
+    },
+    {
+      "type": 41,
+      "isSigned": true,
+      "basePayloadMax": 535,
+      "wireMax": 603
+    },
+    {
+      "type": 42,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    },
+    {
+      "type": 43,
+      "isSigned": true,
+      "basePayloadMax": 262160,
+      "wireMax": 262228
+    },
+    {
+      "type": 44,
+      "isSigned": true,
+      "basePayloadMax": 1024,
+      "wireMax": 1092
+    }
+  ],
+  "types": [
+    {
+      "type": 1,
+      "name": "CONFIG",
+      "isSigned": false,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "note": "fake SPS+PPS, Annex-B"
+      },
+      "payloadHex": "000000016742c01e0000000168ce3c80",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080100000010000000016742c01e0000000168ce3c80",
+      "wireMaxPayload": 4096
+    },
+    {
+      "type": 2,
+      "name": "FRAME",
+      "isSigned": false,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "note": "fake IDR access unit, Annex-B",
+        "idr": true
+      },
+      "payloadHex": "0000000165888400",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce30802000000080000000165888400",
+      "wireMaxPayload": 262144
+    },
+    {
+      "type": 3,
+      "name": "AUDIO",
+      "isSigned": false,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "note": "fake Opus packet"
+      },
+      "payloadHex": "780102030405",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080300000006780102030405",
+      "wireMaxPayload": 4096
+    },
+    {
+      "type": 4,
+      "name": "CHAT",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "text": "h\u00e9llo mesh"
+      },
+      "payloadHex": "68c3a96c6c6f206d657368",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff06040000000b68c3a96c6c6f206d657368",
+      "wireMaxPayload": 4164,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff0468e7780068c3a96c6c6f206d657368",
+        "signatureHex": "6950e73da3062a4fe67b971d275bf8f2919148eb0fbf98014c8bf42af459f96568e57fd80dff198cdf0f846b8dc9aa0377e685f190070544aea45f6a72c55d0e",
+        "trailerHex": "68e778006950e73da3062a4fe67b971d275bf8f2919148eb0fbf98014c8bf42af459f96568e57fd80dff198cdf0f846b8dc9aa0377e685f190070544aea45f6a72c55d0e",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff06040000004f68c3a96c6c6f206d65736868e778006950e73da3062a4fe67b971d275bf8f2919148eb0fbf98014c8bf42af459f96568e57fd80dff198cdf0f846b8dc9aa0377e685f190070544aea45f6a72c55d0e"
+      }
+    },
+    {
+      "type": 5,
+      "name": "MODE",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "callMode": 1
+      },
+      "payloadHex": "01",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce308050000000101",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30568e7780001",
+        "signatureHex": "1cb6ebd802d5da30951b26a322e31bd73703032c57922c67aa4901ef122e1dd1f321ace8a873f14300f323fdff4e1f085b6c25267f6b144770d504944d442c0e",
+        "trailerHex": "68e778001cb6ebd802d5da30951b26a322e31bd73703032c57922c67aa4901ef122e1dd1f321ace8a873f14300f323fdff4e1f085b6c25267f6b144770d504944d442c0e",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce30805000000450168e778001cb6ebd802d5da30951b26a322e31bd73703032c57922c67aa4901ef122e1dd1f321ace8a873f14300f323fdff4e1f085b6c25267f6b144770d504944d442c0e"
+      }
+    },
+    {
+      "type": 6,
+      "name": "AUDIO_CODEC",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "codec": 1
+      },
+      "payloadHex": "01",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce308060000000101",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30668e7780001",
+        "signatureHex": "3dcd56f31e6503fbdb03a493ca337395cb269c5209fbe59918f167454b5b93cfc5ee0f60b89a39b5a00b4bbaf61c1a1d12d65c23f322607be87fef22c376ac07",
+        "trailerHex": "68e778003dcd56f31e6503fbdb03a493ca337395cb269c5209fbe59918f167454b5b93cfc5ee0f60b89a39b5a00b4bbaf61c1a1d12d65c23f322607be87fef22c376ac07",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce30806000000450168e778003dcd56f31e6503fbdb03a493ca337395cb269c5209fbe59918f167454b5b93cfc5ee0f60b89a39b5a00b4bbaf61c1a1d12d65c23f322607be87fef22c376ac07"
+      }
+    },
+    {
+      "type": 7,
+      "name": "HELLO",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "nodeId": "c945cbf2a5602002",
+        "version": 3,
+        "name": "alice",
+        "caps": 3
+      },
+      "payloadHex": "c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c69636503",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff060700000030c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c69636503",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff0768e77800c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c69636503",
+        "signatureHex": "687b3782ee2a982f08c9840be94f72d5163138adb9c2918a5ec26fd9275a4a568baec5f882d44335369a816d28d378dd9c39f5c2b94da2183f2643a027d1240f",
+        "trailerHex": "68e77800687b3782ee2a982f08c9840be94f72d5163138adb9c2918a5ec26fd9275a4a568baec5f882d44335369a816d28d378dd9c39f5c2b94da2183f2643a027d1240f",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff060700000074c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c6963650368e77800687b3782ee2a982f08c9840be94f72d5163138adb9c2918a5ec26fd9275a4a568baec5f882d44335369a816d28d378dd9c39f5c2b94da2183f2643a027d1240f"
+      }
+    },
+    {
+      "type": 8,
+      "name": "HANGUP",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {},
+      "payloadHex": "",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080800000000",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30868e77800",
+        "signatureHex": "809c9b9de4d7831bf9af6e0c54c3307b854c321f5dbe64d52b4e9e0ea6d9d60467edae4950b9942320a3290d2b1e8455717fc876ced3b805660ad1cb746a3900",
+        "trailerHex": "68e77800809c9b9de4d7831bf9af6e0c54c3307b854c321f5dbe64d52b4e9e0ea6d9d60467edae4950b9942320a3290d2b1e8455717fc876ced3b805660ad1cb746a3900",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce308080000004468e77800809c9b9de4d7831bf9af6e0c54c3307b854c321f5dbe64d52b4e9e0ea6d9d60467edae4950b9942320a3290d2b1e8455717fc876ced3b805660ad1cb746a3900"
+      }
+    },
+    {
+      "type": 9,
+      "name": "BUSY",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "reason": 1,
+        "current": 3,
+        "max": 8
+      },
+      "payloadHex": "010308",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080900000003010308",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30968e77800010308",
+        "signatureHex": "2fefb69c9eed57432795e743cfb47532ae87628765cb64b3b52b173ac9b6962e75920a765fb117b2192abcb0c69bb58d9eb22fbf1849ac9b6ba35835d81f1903",
+        "trailerHex": "68e778002fefb69c9eed57432795e743cfb47532ae87628765cb64b3b52b173ac9b6962e75920a765fb117b2192abcb0c69bb58d9eb22fbf1849ac9b6ba35835d81f1903",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce308090000004701030868e778002fefb69c9eed57432795e743cfb47532ae87628765cb64b3b52b173ac9b6962e75920a765fb117b2192abcb0c69bb58d9eb22fbf1849ac9b6ba35835d81f1903"
+      }
+    },
+    {
+      "type": 10,
+      "name": "SUBSCRIBE",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "high": [
+          "b4cb4b93c4027ce3"
+        ],
+        "low": [
+          "c945cbf2a5602002"
+        ]
+      },
+      "payloadHex": "01b4cb4b93c4027ce301c945cbf2a5602002",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080a0000001201b4cb4b93c4027ce301c945cbf2a5602002",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30a68e7780001b4cb4b93c4027ce301c945cbf2a5602002",
+        "signatureHex": "dd2b83a9b4c23ab85fdfdce2532dff154ddfc3c3b3dbd4ecdd681933fedc4222b0837cc75b067a117a57f8fbdc89ba3f9b4cefc26d874c54c4aea3ef7378c101",
+        "trailerHex": "68e77800dd2b83a9b4c23ab85fdfdce2532dff154ddfc3c3b3dbd4ecdd681933fedc4222b0837cc75b067a117a57f8fbdc89ba3f9b4cefc26d874c54c4aea3ef7378c101",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3080a0000005601b4cb4b93c4027ce301c945cbf2a560200268e77800dd2b83a9b4c23ab85fdfdce2532dff154ddfc3c3b3dbd4ecdd681933fedc4222b0837cc75b067a117a57f8fbdc89ba3f9b4cefc26d874c54c4aea3ef7378c101"
+      }
+    },
+    {
+      "type": 11,
+      "name": "ROSTER",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "members": [
+          "alice",
+          "bob"
+        ]
+      },
+      "payloadHex": "02c945cbf2a5602002e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c696365b4cb4b93c4027ce3882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd03626f62",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff060b0000005b02c945cbf2a5602002e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c696365b4cb4b93c4027ce3882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd03626f62",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff0b68e7780002c945cbf2a5602002e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c696365b4cb4b93c4027ce3882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd03626f62",
+        "signatureHex": "ed48f4af930ff031df00f130a70be12986794e84b071d0713f7d05f58f770e58e979b350635bbb997f8bef70f6c5fcc8d2cf50bef2e0e9be166e202c22c68402",
+        "trailerHex": "68e77800ed48f4af930ff031df00f130a70be12986794e84b071d0713f7d05f58f770e58e979b350635bbb997f8bef70f6c5fcc8d2cf50bef2e0e9be166e202c22c68402",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff060b0000009f02c945cbf2a5602002e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c696365b4cb4b93c4027ce3882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd03626f6268e77800ed48f4af930ff031df00f130a70be12986794e84b071d0713f7d05f58f770e58e979b350635bbb997f8bef70f6c5fcc8d2cf50bef2e0e9be166e202c22c68402"
+      }
+    },
+    {
+      "type": 12,
+      "name": "CALL_INVITE",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "mode": 2,
+        "callId": "0102030405060708"
+      },
+      "payloadHex": "020102030405060708",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff060c00000009020102030405060708",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff0c68e77800020102030405060708",
+        "signatureHex": "c3f0b0a4e93b1f6f0f41fc2d4b8ffd0d3cfdd56002173cae44ac05249eac83aa418762bc5670574b1a7fd7a818e0ff2c3d09669ef6551fe2e94d52ba5ee93e08",
+        "trailerHex": "68e77800c3f0b0a4e93b1f6f0f41fc2d4b8ffd0d3cfdd56002173cae44ac05249eac83aa418762bc5670574b1a7fd7a818e0ff2c3d09669ef6551fe2e94d52ba5ee93e08",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff060c0000004d02010203040506070868e77800c3f0b0a4e93b1f6f0f41fc2d4b8ffd0d3cfdd56002173cae44ac05249eac83aa418762bc5670574b1a7fd7a818e0ff2c3d09669ef6551fe2e94d52ba5ee93e08"
+      }
+    },
+    {
+      "type": 13,
+      "name": "CALL_ACCEPT",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "callId": "0102030405060708"
+      },
+      "payloadHex": "0102030405060708",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080d000000080102030405060708",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30d68e778000102030405060708",
+        "signatureHex": "02e5d41e41f2c7e49f359412f3fddc7565185fbc9757faa65f7344a805a40099a6b23cabb4c032ec12ed7278181a144d1f406d1c885bd3160db924fb6a3b280d",
+        "trailerHex": "68e7780002e5d41e41f2c7e49f359412f3fddc7565185fbc9757faa65f7344a805a40099a6b23cabb4c032ec12ed7278181a144d1f406d1c885bd3160db924fb6a3b280d",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3080d0000004c010203040506070868e7780002e5d41e41f2c7e49f359412f3fddc7565185fbc9757faa65f7344a805a40099a6b23cabb4c032ec12ed7278181a144d1f406d1c885bd3160db924fb6a3b280d"
+      }
+    },
+    {
+      "type": 14,
+      "name": "CALL_LEAVE",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "callId": "0102030405060708"
+      },
+      "payloadHex": "0102030405060708",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080e000000080102030405060708",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30e68e778000102030405060708",
+        "signatureHex": "e42a4b09cc80a860e2f6192f04b876c22166affb0dbbe78c3b136cd89a558395c46f50af8fa31e8c73ab45922b8346068995646d13a8ca6c1f6172c0d088f901",
+        "trailerHex": "68e77800e42a4b09cc80a860e2f6192f04b876c22166affb0dbbe78c3b136cd89a558395c46f50af8fa31e8c73ab45922b8346068995646d13a8ca6c1f6172c0d088f901",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3080e0000004c010203040506070868e77800e42a4b09cc80a860e2f6192f04b876c22166affb0dbbe78c3b136cd89a558395c46f50af8fa31e8c73ab45922b8346068995646d13a8ca6c1f6172c0d088f901"
+      }
+    },
+    {
+      "type": 15,
+      "name": "VAD",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "speaking": 1,
+        "energy": 291,
+        "counter": 7
+      },
+      "payloadHex": "01012307",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3080f0000000401012307",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce30f68e7780001012307",
+        "signatureHex": "b5001987c8a6350e5258e3b0f499c907ec3f2113980700300091445edb474caadbcdcad8604b1314565ea49d498c4071bcf3cdd3221763b8245101cdeea9c303",
+        "trailerHex": "68e77800b5001987c8a6350e5258e3b0f499c907ec3f2113980700300091445edb474caadbcdcad8604b1314565ea49d498c4071bcf3cdd3221763b8245101cdeea9c303",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3080f000000480101230768e77800b5001987c8a6350e5258e3b0f499c907ec3f2113980700300091445edb474caadbcdcad8604b1314565ea49d498c4071bcf3cdd3221763b8245101cdeea9c303"
+      }
+    },
+    {
+      "type": 16,
+      "name": "SPEAKER",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "nodeId": "b4cb4b93c4027ce3",
+        "pinned": 1
+      },
+      "payloadHex": "b4cb4b93c4027ce301",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff061000000009b4cb4b93c4027ce301",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff1068e77800b4cb4b93c4027ce301",
+        "signatureHex": "e2114cbe8ebcb40733311fa5d9cec9a139de4b3acfe4f5e1f067a936dc51424209bb301d816e4055c4a98795d8de28beaa1b1e53f7188d42320cc0aebc506908",
+        "trailerHex": "68e77800e2114cbe8ebcb40733311fa5d9cec9a139de4b3acfe4f5e1f067a936dc51424209bb301d816e4055c4a98795d8de28beaa1b1e53f7188d42320cc0aebc506908",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff06100000004db4cb4b93c4027ce30168e77800e2114cbe8ebcb40733311fa5d9cec9a139de4b3acfe4f5e1f067a936dc51424209bb301d816e4055c4a98795d8de28beaa1b1e53f7188d42320cc0aebc506908"
+      }
+    },
+    {
+      "type": 17,
+      "name": "PARTICIPANTS",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "ids": [
+          "c945cbf2a5602002",
+          "b4cb4b93c4027ce3"
+        ]
+      },
+      "payloadHex": "02c945cbf2a5602002b4cb4b93c4027ce3",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff06110000001102c945cbf2a5602002b4cb4b93c4027ce3",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff1168e7780002c945cbf2a5602002b4cb4b93c4027ce3",
+        "signatureHex": "d64ced9dba3f5d147e9a70e1d73931da52a005c1fb62e51db931f7f1575b1a5c0c4939d54848d2225f6a79dd7b3df2afdeaadd5eaf0bdcb6cb91f60e2c0a770b",
+        "trailerHex": "68e77800d64ced9dba3f5d147e9a70e1d73931da52a005c1fb62e51db931f7f1575b1a5c0c4939d54848d2225f6a79dd7b3df2afdeaadd5eaf0bdcb6cb91f60e2c0a770b",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff06110000005502c945cbf2a5602002b4cb4b93c4027ce368e77800d64ced9dba3f5d147e9a70e1d73931da52a005c1fb62e51db931f7f1575b1a5c0c4939d54848d2225f6a79dd7b3df2afdeaadd5eaf0bdcb6cb91f60e2c0a770b"
+      }
+    },
+    {
+      "type": 18,
+      "name": "CAM",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "nodeId": "c945cbf2a5602002",
+        "on": 1
+      },
+      "payloadHex": "c945cbf2a560200201",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3081200000009c945cbf2a560200201",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31268e77800c945cbf2a560200201",
+        "signatureHex": "1a65fd37b0448c7e2e0189e9fdd93e9ed4d1dd2034d83fd6aa072a37871de2df96f7e427e01b41c9610762f4728355c8bb3032ead0b30c9ebd4aa8e04cdd0b0c",
+        "trailerHex": "68e778001a65fd37b0448c7e2e0189e9fdd93e9ed4d1dd2034d83fd6aa072a37871de2df96f7e427e01b41c9610762f4728355c8bb3032ead0b30c9ebd4aa8e04cdd0b0c",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce308120000004dc945cbf2a56020020168e778001a65fd37b0448c7e2e0189e9fdd93e9ed4d1dd2034d83fd6aa072a37871de2df96f7e427e01b41c9610762f4728355c8bb3032ead0b30c9ebd4aa8e04cdd0b0c"
+      }
+    },
+    {
+      "type": 19,
+      "name": "CAM_DENIED",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {},
+      "payloadHex": "",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3081300000000",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31368e77800",
+        "signatureHex": "3866502e1016d83cefdcb4c72afccf4552c67bbc70866c50f65ec49f5c3428dde75e737e052b63bb4b24d561b3b6ad5af57176dcb88adb6ab319d6591f6c9d0e",
+        "trailerHex": "68e778003866502e1016d83cefdcb4c72afccf4552c67bbc70866c50f65ec49f5c3428dde75e737e052b63bb4b24d561b3b6ad5af57176dcb88adb6ab319d6591f6c9d0e",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce308130000004468e778003866502e1016d83cefdcb4c72afccf4552c67bbc70866c50f65ec49f5c3428dde75e737e052b63bb4b24d561b3b6ad5af57176dcb88adb6ab319d6591f6c9d0e"
+      }
+    },
+    {
+      "type": 20,
+      "name": "SOS",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "msgSeq": 7,
+        "message": "help",
+        "hasFix": true
+      },
+      "payloadHex": "020100000007075bcd15c521974f000c01595868e778000468656c7001ff015427942d780009",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff061400000026020100000007075bcd15c521974f000c01595868e778000468656c7001ff015427942d780009",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff1468e77800020100000007075bcd15c521974f000c01595868e778000468656c7001ff015427942d780009",
+        "signatureHex": "59a9c9e05279e35cddd097282acb933d36c9bb748cca594dead0c5f808d2b400bea0401f72747cee7aa688fbba587136773337596a345c45c5b97f2c83b8b90d",
+        "trailerHex": "68e7780059a9c9e05279e35cddd097282acb933d36c9bb748cca594dead0c5f808d2b400bea0401f72747cee7aa688fbba587136773337596a345c45c5b97f2c83b8b90d",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff06140000006a020100000007075bcd15c521974f000c01595868e778000468656c7001ff015427942d78000968e7780059a9c9e05279e35cddd097282acb933d36c9bb748cca594dead0c5f808d2b400bea0401f72747cee7aa688fbba587136773337596a345c45c5b97f2c83b8b90d"
+      }
+    },
+    {
+      "type": 21,
+      "name": "FIND_REQ",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "msgSeq": 8,
+        "hasFix": false
+      },
+      "payloadHex": "0200000000080000000000000000000c01595868e778000001ff015427942d780009",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce30815000000220200000000080000000000000000000c01595868e778000001ff015427942d780009",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31568e778000200000000080000000000000000000c01595868e778000001ff015427942d780009",
+        "signatureHex": "5108b48cf4c51d7aceaf68392a6bf9d477751120b24eaa39489d76c65d06edcedea3f8e7876f373ba2096f163fb26c945007ac91e038712444feadf91568350e",
+        "trailerHex": "68e778005108b48cf4c51d7aceaf68392a6bf9d477751120b24eaa39489d76c65d06edcedea3f8e7876f373ba2096f163fb26c945007ac91e038712444feadf91568350e",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce30815000000660200000000080000000000000000000c01595868e778000001ff015427942d78000968e778005108b48cf4c51d7aceaf68392a6bf9d477751120b24eaa39489d76c65d06edcedea3f8e7876f373ba2096f163fb26c945007ac91e038712444feadf91568350e"
+      }
+    },
+    {
+      "type": 22,
+      "name": "FIND_RESP",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "msgSeq": 9,
+        "hasFix": true
+      },
+      "payloadHex": "020100000009075bcd15c521974f000c01595868e778000001ff015427942d780009",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3081600000022020100000009075bcd15c521974f000c01595868e778000001ff015427942d780009",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31668e77800020100000009075bcd15c521974f000c01595868e778000001ff015427942d780009",
+        "signatureHex": "2f0822bd5d0260a2da25821f3cca588b87a00222aa853fd035227bfa55663caf3a23679b529ed961caa62916a50f90d8ed5c06b109b700b05f9e8cd31d7e4b0e",
+        "trailerHex": "68e778002f0822bd5d0260a2da25821f3cca588b87a00222aa853fd035227bfa55663caf3a23679b529ed961caa62916a50f90d8ed5c06b109b700b05f9e8cd31d7e4b0e",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3081600000066020100000009075bcd15c521974f000c01595868e778000001ff015427942d78000968e778002f0822bd5d0260a2da25821f3cca588b87a00222aa853fd035227bfa55663caf3a23679b529ed961caa62916a50f90d8ed5c06b109b700b05f9e8cd31d7e4b0e"
+      }
+    },
+    {
+      "type": 23,
+      "name": "POSITION",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "msgSeq": 10,
+        "hasFix": true
+      },
+      "payloadHex": "02010000000a075bcd15c521974f000c01595868e778000001ff015427942d780009",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff06170000002202010000000a075bcd15c521974f000c01595868e778000001ff015427942d780009",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff1768e7780002010000000a075bcd15c521974f000c01595868e778000001ff015427942d780009",
+        "signatureHex": "41ad8c02a1019e5c68f29b7b1b63a08b98860039840f556667df558ca9a8c4f4d03b5269e4af27624c3edbdd35214ebf104826186541cb73b80fe21c4ad8e30d",
+        "trailerHex": "68e7780041ad8c02a1019e5c68f29b7b1b63a08b98860039840f556667df558ca9a8c4f4d03b5269e4af27624c3edbdd35214ebf104826186541cb73b80fe21c4ad8e30d",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff06170000006602010000000a075bcd15c521974f000c01595868e778000001ff015427942d78000968e7780041ad8c02a1019e5c68f29b7b1b63a08b98860039840f556667df558ca9a8c4f4d03b5269e4af27624c3edbdd35214ebf104826186541cb73b80fe21c4ad8e30d"
+      }
+    },
+    {
+      "type": 24,
+      "name": "SOS_ACK",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {},
+      "payloadHex": "",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3081800000000",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31868e77800",
+        "signatureHex": "943244a2f6b562ac8c619a76a639184ee95f8619f7e8a0a512657fa61002c9ed6956056fdd1aae98decb8c1ffe7dddf6cf6c59c9b3689e91c20f6d766fad660d",
+        "trailerHex": "68e77800943244a2f6b562ac8c619a76a639184ee95f8619f7e8a0a512657fa61002c9ed6956056fdd1aae98decb8c1ffe7dddf6cf6c59c9b3689e91c20f6d766fad660d",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce308180000004468e77800943244a2f6b562ac8c619a76a639184ee95f8619f7e8a0a512657fa61002c9ed6956056fdd1aae98decb8c1ffe7dddf6cf6c59c9b3689e91c20f6d766fad660d"
+      }
+    },
+    {
+      "type": 25,
+      "name": "STORE_FWD",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "msgId": "00112233-4455-6677-8899-aabbccddeeff",
+        "originId": "c945cbf2a5602002",
+        "innerType": 4,
+        "createdUnix": 1760000000,
+        "expiryMins": 1440,
+        "hopCount": 0,
+        "innerHex": "68c3a96c6c6f206d657368"
+      },
+      "payloadHex": "00112233445566778899aabbccddeeffc945cbf2a5602002ffffffffffffffff0468e7780005a000000b68c3a96c6c6f206d657368",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce308190000003500112233445566778899aabbccddeeffc945cbf2a5602002ffffffffffffffff0468e7780005a000000b68c3a96c6c6f206d657368",
+      "wireMaxPayload": 4206,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31968e7780000112233445566778899aabbccddeeffc945cbf2a5602002ffffffffffffffff0468e7780005a000000b68c3a96c6c6f206d657368",
+        "signatureHex": "c25ae80666a14c059d2785f4e93ebc55151431c8a970a3cb2ea719d6fd92f3568ed989bf27ba3312c27e31b9a361bee45ac9c7df9e6172c39d46ae2a7e5a4e00",
+        "trailerHex": "68e77800c25ae80666a14c059d2785f4e93ebc55151431c8a970a3cb2ea719d6fd92f3568ed989bf27ba3312c27e31b9a361bee45ac9c7df9e6172c39d46ae2a7e5a4e00",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce308190000007900112233445566778899aabbccddeeffc945cbf2a5602002ffffffffffffffff0468e7780005a000000b68c3a96c6c6f206d65736868e77800c25ae80666a14c059d2785f4e93ebc55151431c8a970a3cb2ea719d6fd92f3568ed989bf27ba3312c27e31b9a361bee45ac9c7df9e6172c39d46ae2a7e5a4e00"
+      }
+    },
+    {
+      "type": 26,
+      "name": "SF_ACK",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "msgId": "00112233-4455-6677-8899-aabbccddeeff"
+      },
+      "payloadHex": "00112233445566778899aabbccddeeff",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3081a0000001000112233445566778899aabbccddeeff",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31a68e7780000112233445566778899aabbccddeeff",
+        "signatureHex": "43fb22b2a35f0ba301b8972e7bb3216afa3e927575f7f1e55f3368e2c43e3dd02d4e448f29b402445a79005ff000340278eac4286d22d85545ff4ee809793303",
+        "trailerHex": "68e7780043fb22b2a35f0ba301b8972e7bb3216afa3e927575f7f1e55f3368e2c43e3dd02d4e448f29b402445a79005ff000340278eac4286d22d85545ff4ee809793303",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3081a0000005400112233445566778899aabbccddeeff68e7780043fb22b2a35f0ba301b8972e7bb3216afa3e927575f7f1e55f3368e2c43e3dd02d4e448f29b402445a79005ff000340278eac4286d22d85545ff4ee809793303"
+      }
+    },
+    {
+      "type": 27,
+      "name": "GO_HEARTBEAT",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {},
+      "payloadHex": "",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff061b00000000",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff1b68e77800",
+        "signatureHex": "0e654d3efede62bf223f907df9d5376ceb67ca13157abdc28e0c35ffbc64beb72b95268694fa6893b2d28db428b4f65e7cd278acbe2d9acd4b565bb2b9a2f903",
+        "trailerHex": "68e778000e654d3efede62bf223f907df9d5376ceb67ca13157abdc28e0c35ffbc64beb72b95268694fa6893b2d28db428b4f65e7cd278acbe2d9acd4b565bb2b9a2f903",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff061b0000004468e778000e654d3efede62bf223f907df9d5376ceb67ca13157abdc28e0c35ffbc64beb72b95268694fa6893b2d28db428b4f65e7cd278acbe2d9acd4b565bb2b9a2f903"
+      }
+    },
+    {
+      "type": 28,
+      "name": "ELECTION_STATUS",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "battery": 87,
+        "visiblePeers": 3,
+        "charging": 1
+      },
+      "payloadHex": "570301",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff061c00000003570301",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff1c68e77800570301",
+        "signatureHex": "e9652afc365255092e63bcc3e3ec3651476f4134b8ee6a4cef2568614edacdd93ed9ae3b4a66f7605df2693948fdcb4255f8a8ac2911d5102650800a49a8a204",
+        "trailerHex": "68e77800e9652afc365255092e63bcc3e3ec3651476f4134b8ee6a4cef2568614edacdd93ed9ae3b4a66f7605df2693948fdcb4255f8a8ac2911d5102650800a49a8a204",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff061c0000004757030168e77800e9652afc365255092e63bcc3e3ec3651476f4134b8ee6a4cef2568614edacdd93ed9ae3b4a66f7605df2693948fdcb4255f8a8ac2911d5102650800a49a8a204"
+      }
+    },
+    {
+      "type": 29,
+      "name": "KEYFRAME_REQUEST",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {},
+      "payloadHex": "",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3081d00000000",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31d68e77800",
+        "signatureHex": "0f61f2f09bfc01d44039c74b31201ebdacab57b9c3f7f841ef5c000dbcaa49164fdbf6ff7a7b2e62ea68fda1627f8219512cfacc548c885abb65b9b1631cca0b",
+        "trailerHex": "68e778000f61f2f09bfc01d44039c74b31201ebdacab57b9c3f7f841ef5c000dbcaa49164fdbf6ff7a7b2e62ea68fda1627f8219512cfacc548c885abb65b9b1631cca0b",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3081d0000004468e778000f61f2f09bfc01d44039c74b31201ebdacab57b9c3f7f841ef5c000dbcaa49164fdbf6ff7a7b2e62ea68fda1627f8219512cfacc548c885abb65b9b1631cca0b"
+      }
+    },
+    {
+      "type": 30,
+      "name": "LINK_REPORT",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "rttMs": 42,
+        "neighbors": [
+          {
+            "nodeId": "b4cb4b93c4027ce3",
+            "rssiDbm": -60
+          }
+        ]
+      },
+      "payloadHex": "000000000000002a01b4cb4b93c4027ce3c4",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff061e00000012000000000000002a01b4cb4b93c4027ce3c4",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff1e68e77800000000000000002a01b4cb4b93c4027ce3c4",
+        "signatureHex": "62b3a3319d665a84459b2ffe552f91946f0aa3c6a6bf92d0fe521743ac30b0c81e194f07280c3ce2bf03d876ef7d61442be433b63488eca6046d2c93f8ef5601",
+        "trailerHex": "68e7780062b3a3319d665a84459b2ffe552f91946f0aa3c6a6bf92d0fe521743ac30b0c81e194f07280c3ce2bf03d876ef7d61442be433b63488eca6046d2c93f8ef5601",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff061e00000056000000000000002a01b4cb4b93c4027ce3c468e7780062b3a3319d665a84459b2ffe552f91946f0aa3c6a6bf92d0fe521743ac30b0c81e194f07280c3ce2bf03d876ef7d61442be433b63488eca6046d2c93f8ef5601"
+      }
+    },
+    {
+      "type": 31,
+      "name": "LINK_PROBE",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "echoToken": "1234605616436508552"
+      },
+      "payloadHex": "1122334455667788",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3081f000000081122334455667788",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31f68e778001122334455667788",
+        "signatureHex": "de25e161e75e8a7b6aded4bfd1374fa0839af631e243f4b2409a79f14a15d26afede8b7304655819d4515160ef445e770e55d85549054732f530eb528b9ea308",
+        "trailerHex": "68e77800de25e161e75e8a7b6aded4bfd1374fa0839af631e243f4b2409a79f14a15d26afede8b7304655819d4515160ef445e770e55d85549054732f530eb528b9ea308",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3081f0000004c112233445566778868e77800de25e161e75e8a7b6aded4bfd1374fa0839af631e243f4b2409a79f14a15d26afede8b7304655819d4515160ef445e770e55d85549054732f530eb528b9ea308"
+      }
+    },
+    {
+      "type": 32,
+      "name": "LINK_PROBE_ACK",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "c945cbf2a5602002",
+      "ttl": 8,
+      "fields": {
+        "echoToken": "1234605616436508552"
+      },
+      "payloadHex": "1122334455667788",
+      "envelopeHex": "03c945cbf2a5602002c945cbf2a56020020820000000081122334455667788",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002c945cbf2a56020022068e778001122334455667788",
+        "signatureHex": "0c0774697789e786ebc93dfce3581ea93388f467da3e4cd4c0facd80a697f03e1f7925ce38a4613cd35b9cad832a7ea21df01f63eda7476ec93415d6d98e8505",
+        "trailerHex": "68e778000c0774697789e786ebc93dfce3581ea93388f467da3e4cd4c0facd80a697f03e1f7925ce38a4613cd35b9cad832a7ea21df01f63eda7476ec93415d6d98e8505",
+        "frameHex": "03c945cbf2a5602002c945cbf2a560200208200000004c112233445566778868e778000c0774697789e786ebc93dfce3581ea93388f467da3e4cd4c0facd80a697f03e1f7925ce38a4613cd35b9cad832a7ea21df01f63eda7476ec93415d6d98e8505"
+      }
+    },
+    {
+      "type": 33,
+      "name": "TREE_ASSIGN",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "genId": 1,
+        "nodes": [
+          {
+            "nodeId": "c945cbf2a5602002",
+            "parent": "8000000000000000",
+            "ipv4": "192.168.49.1",
+            "port": 8889
+          },
+          {
+            "nodeId": "b4cb4b93c4027ce3",
+            "parent": "c945cbf2a5602002",
+            "ipv4": "192.168.49.7",
+            "port": 8889
+          }
+        ]
+      },
+      "payloadHex": "0000000102c945cbf2a56020028000000000000000c0a8310122b9b4cb4b93c4027ce3c945cbf2a5602002c0a8310722b9",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff0621000000310000000102c945cbf2a56020028000000000000000c0a8310122b9b4cb4b93c4027ce3c945cbf2a5602002c0a8310722b9",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff2168e778000000000102c945cbf2a56020028000000000000000c0a8310122b9b4cb4b93c4027ce3c945cbf2a5602002c0a8310722b9",
+        "signatureHex": "100c89a5300f65f3fa4e344c29092b5a4a6e483a017a4223866ec069fdf4804a864a78aa67cf695daa49a0f60ac6b48811b853695bf7e5f3bfb8b5f4bbdc2709",
+        "trailerHex": "68e77800100c89a5300f65f3fa4e344c29092b5a4a6e483a017a4223866ec069fdf4804a864a78aa67cf695daa49a0f60ac6b48811b853695bf7e5f3bfb8b5f4bbdc2709",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff0621000000750000000102c945cbf2a56020028000000000000000c0a8310122b9b4cb4b93c4027ce3c945cbf2a5602002c0a8310722b968e77800100c89a5300f65f3fa4e344c29092b5a4a6e483a017a4223866ec069fdf4804a864a78aa67cf695daa49a0f60ac6b48811b853695bf7e5f3bfb8b5f4bbdc2709"
+      }
+    },
+    {
+      "type": 34,
+      "name": "UPLINK_STATUS",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "actualParent": "b4cb4b93c4027ce3",
+        "mode": 0
+      },
+      "payloadHex": "b4cb4b93c4027ce300",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff062200000009b4cb4b93c4027ce300",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff2268e77800b4cb4b93c4027ce300",
+        "signatureHex": "8dcd5fefb3cd8e0fe10a415d13537b5435ad19bd7a8cb11bfaf1e032bc810134989f92bbe0847bb6b6a39e531ce28e9ee16003f8896f6c7eb081a5dcfd79c00d",
+        "trailerHex": "68e778008dcd5fefb3cd8e0fe10a415d13537b5435ad19bd7a8cb11bfaf1e032bc810134989f92bbe0847bb6b6a39e531ce28e9ee16003f8896f6c7eb081a5dcfd79c00d",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff06220000004db4cb4b93c4027ce30068e778008dcd5fefb3cd8e0fe10a415d13537b5435ad19bd7a8cb11bfaf1e032bc810134989f92bbe0847bb6b6a39e531ce28e9ee16003f8896f6c7eb081a5dcfd79c00d"
+      }
+    },
+    {
+      "type": 35,
+      "name": "PHRASE",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "code": 6,
+        "seq": 5
+      },
+      "payloadHex": "0600000005",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff0623000000050600000005",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff2368e778000600000005",
+        "signatureHex": "a7f86f3e95ff298f5117d7e1acfd650d6e48e4de67faa59f86acf51339e0d4b72ad96c2f58ee3bfc3b2bb1dfae6168160d6151541f279d63a5d16f98a002ac08",
+        "trailerHex": "68e77800a7f86f3e95ff298f5117d7e1acfd650d6e48e4de67faa59f86acf51339e0d4b72ad96c2f58ee3bfc3b2bb1dfae6168160d6151541f279d63a5d16f98a002ac08",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff062300000049060000000568e77800a7f86f3e95ff298f5117d7e1acfd650d6e48e4de67faa59f86acf51339e0d4b72ad96c2f58ee3bfc3b2bb1dfae6168160d6151541f279d63a5d16f98a002ac08"
+      }
+    },
+    {
+      "type": 36,
+      "name": "VOICE_NOTE_RETIRED",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "note": "retired, never sent; empty payload used to show the signed envelope"
+      },
+      "payloadHex": "",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3082400000000",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce32468e77800",
+        "signatureHex": "73200ebf061c11b5041cbff705abc3e43439f31b15d3cead8cd60eafe485f0c1e3a56984c8a14cd297c86d1678afedbbb5b03e4ce454147462d4d4b736200005",
+        "trailerHex": "68e7780073200ebf061c11b5041cbff705abc3e43439f31b15d3cead8cd60eafe485f0c1e3a56984c8a14cd297c86d1678afedbbb5b03e4ce454147462d4d4b736200005",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce308240000004468e7780073200ebf061c11b5041cbff705abc3e43439f31b15d3cead8cd60eafe485f0c1e3a56984c8a14cd297c86d1678afedbbb5b03e4ce454147462d4d4b736200005"
+      }
+    },
+    {
+      "type": 37,
+      "name": "FRAME_TS",
+      "isSigned": false,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "captureMicros": "123456789"
+      },
+      "payloadHex": "00000000075bcd150000000165888400",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce308250000001000000000075bcd150000000165888400",
+      "wireMaxPayload": 262152
+    },
+    {
+      "type": 38,
+      "name": "AUDIO_TS",
+      "isSigned": false,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "captureMicros": "123456789"
+      },
+      "payloadHex": "00000000075bcd15780102030405",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce308260000000e00000000075bcd15780102030405",
+      "wireMaxPayload": 4104
+    },
+    {
+      "type": 39,
+      "name": "CONFIG_LOW",
+      "isSigned": false,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "note": "fake SPS+PPS"
+      },
+      "payloadHex": "000000016742c01e0000000168ce3c80",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff062700000010000000016742c01e0000000168ce3c80",
+      "wireMaxPayload": 4096
+    },
+    {
+      "type": 40,
+      "name": "FRAME_LOW",
+      "isSigned": false,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "note": "fake IDR access unit"
+      },
+      "payloadHex": "0000000165888400",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff0628000000080000000165888400",
+      "wireMaxPayload": 262144
+    },
+    {
+      "type": 41,
+      "name": "ATTACHMENT_META",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "ffffffffffffffff",
+      "ttl": 6,
+      "fields": {
+        "msgId": "00112233-4455-6677-8899-aabbccddeeff",
+        "kind": 2,
+        "bodySize": 5,
+        "filename": "a.jpg",
+        "mimeType": "image/jpeg"
+      },
+      "payloadHex": "00112233445566778899aabbccddeeff020000000500130005612e6a7067000a696d6167652f6a706567",
+      "envelopeHex": "03c945cbf2a5602002ffffffffffffffff06290000002a00112233445566778899aabbccddeeff020000000500130005612e6a7067000a696d6167652f6a706567",
+      "wireMaxPayload": 603,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002ffffffffffffffff2968e7780000112233445566778899aabbccddeeff020000000500130005612e6a7067000a696d6167652f6a706567",
+        "signatureHex": "aea31963f133783f49471ef4319c84a31d0a90edfad3097beccca2e50147711e4cbdcebec7b70e5b154171172639e2203ab42d13abd42b0b3585e6a0d13a7a02",
+        "trailerHex": "68e77800aea31963f133783f49471ef4319c84a31d0a90edfad3097beccca2e50147711e4cbdcebec7b70e5b154171172639e2203ab42d13abd42b0b3585e6a0d13a7a02",
+        "frameHex": "03c945cbf2a5602002ffffffffffffffff06290000006e00112233445566778899aabbccddeeff020000000500130005612e6a7067000a696d6167652f6a70656768e77800aea31963f133783f49471ef4319c84a31d0a90edfad3097beccca2e50147711e4cbdcebec7b70e5b154171172639e2203ab42d13abd42b0b3585e6a0d13a7a02"
+      }
+    },
+    {
+      "type": 42,
+      "name": "ATTACHMENT_REQUEST",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "c945cbf2a5602002",
+      "ttl": 8,
+      "fields": {
+        "msgId": "00112233-4455-6677-8899-aabbccddeeff"
+      },
+      "payloadHex": "00112233445566778899aabbccddeeff",
+      "envelopeHex": "03c945cbf2a5602002c945cbf2a5602002082a0000001000112233445566778899aabbccddeeff",
+      "wireMaxPayload": 1092,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002c945cbf2a56020022a68e7780000112233445566778899aabbccddeeff",
+        "signatureHex": "77c088b741f2b6fff0474a8dfb275a28c0823a7ee856a181997f689e0ed07cb487eafdf49de8bcc6ce2caec5ae4e59ad14732120a75051c43ae6bd14eabcfd0e",
+        "trailerHex": "68e7780077c088b741f2b6fff0474a8dfb275a28c0823a7ee856a181997f689e0ed07cb487eafdf49de8bcc6ce2caec5ae4e59ad14732120a75051c43ae6bd14eabcfd0e",
+        "frameHex": "03c945cbf2a5602002c945cbf2a5602002082a0000005400112233445566778899aabbccddeeff68e7780077c088b741f2b6fff0474a8dfb275a28c0823a7ee856a181997f689e0ed07cb487eafdf49de8bcc6ce2caec5ae4e59ad14732120a75051c43ae6bd14eabcfd0e"
+      }
+    },
+    {
+      "type": 43,
+      "name": "ATTACHMENT_DATA",
+      "isSigned": true,
+      "srcNodeId": "c945cbf2a5602002",
+      "dstNodeId": "b4cb4b93c4027ce3",
+      "ttl": 8,
+      "fields": {
+        "msgId": "00112233-4455-6677-8899-aabbccddeeff",
+        "bodyHex": "0102030405"
+      },
+      "payloadHex": "00112233445566778899aabbccddeeff0102030405",
+      "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce3082b0000001500112233445566778899aabbccddeeff0102030405",
+      "wireMaxPayload": 262228,
+      "signedFrame": {
+        "timestamp": 1760000000,
+        "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce32b68e7780000112233445566778899aabbccddeeff0102030405",
+        "signatureHex": "e041dbf4438efebf7626317f0377d5857c31757d61a73be9587dab5b64b25cdde8286b9bc12bd13d2477644c3de790e054a817acae393e732908dfab8f013106",
+        "trailerHex": "68e77800e041dbf4438efebf7626317f0377d5857c31757d61a73be9587dab5b64b25cdde8286b9bc12bd13d2477644c3de790e054a817acae393e732908dfab8f013106",
+        "frameHex": "03c945cbf2a5602002b4cb4b93c4027ce3082b0000005900112233445566778899aabbccddeeff010203040568e77800e041dbf4438efebf7626317f0377d5857c31757d61a73be9587dab5b64b25cdde8286b9bc12bd13d2477644c3de790e054a817acae393e732908dfab8f013106"
+      }
+    }
+  ],
+  "negative": [
+    {
+      "name": "positive_signed_chat",
+      "description": "Control: a valid signed broadcast chat frame is accepted.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603"
+      ],
+      "expectedOutcome": "accept",
+      "reason": "valid",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4663-4705",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:344-399"
+      ]
+    },
+    {
+      "name": "wrong_version",
+      "description": "Envelope version byte 4. The whole link is torn down (not retryable); payload not read.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "04c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "incompatible protocol version",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4664-4671"
+      ]
+    },
+    {
+      "name": "ttl_zero",
+      "description": "TTL 0: dropped, payload skipped, link kept.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff00040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "ttl <= 0",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4677-4684"
+      ]
+    },
+    {
+      "name": "ttl_0x80",
+      "description": "TTL byte 0x80 reads as -128 (signed byte): dropped like 0.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff80040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "ttl <= 0 (signed)",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4677-4684"
+      ]
+    },
+    {
+      "name": "ttl_one",
+      "description": "TTL 1 is accepted and delivered locally; a relay would not forward it (ttl-1 <= 0).",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff01040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603"
+      ],
+      "expectedOutcome": "accept",
+      "reason": "delivered, not forwarded",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4677",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:5144-5148"
+      ]
+    },
+    {
+      "name": "bad_signature",
+      "description": "Last signature bit flipped.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba602"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "bad_signature",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:393-394",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4861-4865"
+      ]
+    },
+    {
+      "name": "signed_by_wrong_key",
+      "description": "srcId is alice but bob's key signed it.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e7780015e7ed5a0bf912216cfaccf26ff80be4dfb17c02546d8fbdc7013912b9f5c6e3fd7203827bbe21156cfadf88e767679ccc03cf8271ee2d9342598f85ee2f7406"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "bad_signature",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:393-394"
+      ]
+    },
+    {
+      "name": "dst_not_signed_over",
+      "description": "Signature was made for dst=bob; the frame says dst=BROADCAST.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77800c1d7d429950513f858f04b55735d5118e2f32ec90c1a5e64c92b221651ff47f8cce2b59fd98512c7699f8a968085a976920351aff642b2ef48ffade7c316840b"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "bad_signature (dstId is in the signed material)",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:393-394"
+      ]
+    },
+    {
+      "name": "replayed_signature",
+      "description": "The same frame delivered twice: first accepted, second hits the seen-signature cache.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603",
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "second copy: replay rejected (signature already seen)",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:372-377"
+      ],
+      "expectedPerFrame": [
+        "accept",
+        "drop"
+      ]
+    },
+    {
+      "name": "timestamp_minus_120_boundary",
+      "description": "Signed with timestamp -120 s relative to the receiver clock (nowSec).",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e777883d0c73015860657ea7ba275bf014234e4301d1befb7c39b08d23588ba6917fc30dfe340db9e47795e3653e0536e13a3d61083b4392c987c9dd195bafdd530809"
+      ],
+      "expectedOutcome": "accept",
+      "reason": "inside +/-120 s",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:365-370",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:186-187"
+      ]
+    },
+    {
+      "name": "timestamp_plus_120_boundary",
+      "description": "Signed with timestamp 120 s relative to the receiver clock (nowSec).",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77878403659349740171ca211d92fb6f70811e968d8eda7704db009f5a48d2910d431ada2870e423d871633ba2e0519b291ad8ebd5dd6e47d3e5825a0b52823adb60a"
+      ],
+      "expectedOutcome": "accept",
+      "reason": "inside +/-120 s",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:365-370",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:186-187"
+      ]
+    },
+    {
+      "name": "timestamp_minus_121",
+      "description": "Signed with timestamp -121 s relative to the receiver clock (nowSec).",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e7778719367c23c222cf493bd47f49f39499772e4a1aefe87b3beb04c48dc37f5b6ab1100dcd376c956e5b3527d3d6d4c1a20dcd5756692c8cfe167d00085d22873d00"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "replay window exceeded",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:365-370",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:186-187"
+      ]
+    },
+    {
+      "name": "timestamp_plus_121",
+      "description": "Signed with timestamp 121 s relative to the receiver clock (nowSec).",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e778790a1c40e9096ddbdae4de1c57a823b92c45a4db890b5d941bdb46db767e37944cb48d864044580959712cf8f535a8764fab5c44b4482b4f5c50608a90900dd209"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "replay window exceeded",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:365-370",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:186-187"
+      ]
+    },
+    {
+      "name": "signed_type_without_trailer",
+      "description": "Chat payload with no timestamp+signature trailer.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000000568656c6c6f"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "no_signature_trailer",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:346-357"
+      ]
+    },
+    {
+      "name": "signed_type_67_byte_payload",
+      "description": "A 67-byte payload is shorter than the 68-byte trailer.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "no_signature_trailer",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:346-357",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:196"
+      ]
+    },
+    {
+      "name": "unknown_type_44_signed",
+      "description": "Type 44 is not defined. It is signed by default, verifies, is forwarded by relays and ignored by the local dispatcher.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff062c0000004968656c6c6f68e77800d1db2f68c834819a4eb60cd9408e782357ee4f8a4849ff0f1776cc4715c0a146573f18eb84662714b4c7e0f97f70798773f8ac587cc9bb5355409aa8708f6f0b"
+      ],
+      "expectedOutcome": "accept",
+      "reason": "routed; dispatchLocal logs unknown type and skips",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:134",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:5531-5535"
+      ]
+    },
+    {
+      "name": "unknown_type_44_unsigned",
+      "description": "Type 44 with no trailer: unknown types are signed types, so this fails verification.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff062c0000000568656c6c6f"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "no_signature_trailer",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:134",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:346-357"
+      ]
+    },
+    {
+      "name": "negative_length",
+      "description": "Length field 0xFFFFFFFF (-1): corrupt framing, link torn down.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff0604ffffffff"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "corrupt frame length",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4672-4676"
+      ]
+    },
+    {
+      "name": "truncated_payload",
+      "description": "Header promises 73 bytes, stream ends after 5.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "EOF mid-frame -> IOException -> link down",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4692-4693",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4708-4710"
+      ]
+    },
+    {
+      "name": "truncated_header",
+      "description": "Stream ends after 10 header bytes.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ff"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "EOF mid-header -> IOException -> link down",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4663",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4708-4710"
+      ]
+    },
+    {
+      "name": "oversize_payload_per_type",
+      "description": "For each type: header whose length is wireMax+1, followed by that many zero bytes (not stored here). Dropped, payload skipped, link kept. The same length-minus-one frame is within the cap.",
+      "nowSec": 1760000000,
+      "framesHex": [],
+      "expectedOutcome": "drop",
+      "reason": "length > maxPayloadFor(type)",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4685-4690",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:5803-5842"
+      ],
+      "cases": [
+        {
+          "type": 1,
+          "wireMax": 4096,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080100001001",
+          "payloadLength": 4097,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 2,
+          "wireMax": 262144,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080200040001",
+          "payloadLength": 262145,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 3,
+          "wireMax": 4096,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080300001001",
+          "payloadLength": 4097,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 4,
+          "wireMax": 4164,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080400001045",
+          "payloadLength": 4165,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 5,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080500000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 6,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080600000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 7,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002ffffffffffffffff080700000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 8,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080800000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 9,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080900000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 10,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080a00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 11,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080b00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 12,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080c00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 13,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080d00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 14,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080e00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 15,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3080f00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 16,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081000000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 17,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081100000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 18,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081200000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 19,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081300000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 20,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081400000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 21,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081500000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 22,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081600000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 23,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081700000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 24,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081800000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 25,
+          "wireMax": 4206,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce308190000106f",
+          "payloadLength": 4207,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 26,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081a00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 27,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081b00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 28,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081c00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 29,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081d00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 30,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081e00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 31,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3081f00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 32,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082000000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 33,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082100000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 34,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082200000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 35,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082300000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 36,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082400000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 37,
+          "wireMax": 262152,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082500040009",
+          "payloadLength": 262153,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 38,
+          "wireMax": 4104,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082600001009",
+          "payloadLength": 4105,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 39,
+          "wireMax": 4096,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082700001001",
+          "payloadLength": 4097,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 40,
+          "wireMax": 262144,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082800040001",
+          "payloadLength": 262145,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 41,
+          "wireMax": 603,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce308290000025c",
+          "payloadLength": 604,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 42,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082a00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 43,
+          "wireMax": 262228,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082b00040055",
+          "payloadLength": 262229,
+          "payloadFillHex": "00"
+        },
+        {
+          "type": 44,
+          "wireMax": 1092,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce3082c00000445",
+          "payloadLength": 1093,
+          "payloadFillHex": "00"
+        }
+      ]
+    },
+    {
+      "name": "hello_valid",
+      "description": "Control: a valid HELLO resolves the link.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff060700000074c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c6963650368e77800687b3782ee2a982f08c9840be94f72d5163138adb9c2918a5ec26fd9275a4a568baec5f882d44335369a816d28d378dd9c39f5c2b94da2183f2643a027d1240f"
+      ],
+      "expectedOutcome": "accept",
+      "reason": "valid",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4058-4106",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:478-535"
+      ]
+    },
+    {
+      "name": "hello_payload_version_4",
+      "description": "Valid signature, payload version byte 4: link closed, not retryable.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff060700000074c945cbf2a560200204e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c6963650368e77800a95ab7d55e4cc1ff9997cd2bdfe855adb661db499fc85ea34f82ecf263d55a16f0fece675609d5a66f11fdbb2312666439976472be334d9dfc6589807aa16e0f"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "incompatible protocol version (hello payload)",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4064-4071"
+      ]
+    },
+    {
+      "name": "hello_src_mismatch",
+      "description": "Envelope srcId is bob, payload nodeId is alice.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03b4cb4b93c4027ce3ffffffffffffffff060700000074c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c6963650368e778007100db4aebd848c6f726463fc503a23ccea214775483f292b9e2ed99e798dde6e4b8ea56c82182b3f2380ab458350480430db8c8e335e21242fd885c90a7ea0f"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "envelope srcId does not match embedded nodeId",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:502-506",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4059-4062"
+      ]
+    },
+    {
+      "name": "hello_pubkey_does_not_hash_to_nodeid",
+      "description": "nodeId is alice's, pubkey is bob's, signed by bob: signature fits the embedded key but the key does not hash to the id.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff060700000074c945cbf2a560200203882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd05616c6963650368e77800927eee93442ccbb4df3b3e32d8023be76185c4f101497861f0f4e79e772b05fbe8f297a2c3fb6901b0ab2603fa000b7381eab9c2f6cdbd1acbe41887d9ad7300"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "nodeId does not match pubkey",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:533",
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:593-600"
+      ]
+    },
+    {
+      "name": "hello_replayed",
+      "description": "The same valid HELLO twice: the second fails the seen-signature check and the link is closed.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff060700000074c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c6963650368e77800687b3782ee2a982f08c9840be94f72d5163138adb9c2918a5ec26fd9275a4a568baec5f882d44335369a816d28d378dd9c39f5c2b94da2183f2643a027d1240f",
+        "03c945cbf2a5602002ffffffffffffffff060700000074c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c6963650368e77800687b3782ee2a982f08c9840be94f72d5163138adb9c2918a5ec26fd9275a4a568baec5f882d44335369a816d28d378dd9c39f5c2b94da2183f2643a027d1240f"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "replay rejected -> verifyHello null -> Identity verification failed",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:514-526",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4059-4062"
+      ],
+      "expectedPerFrame": [
+        "accept",
+        "disconnect"
+      ]
+    },
+    {
+      "name": "hello_without_trailer",
+      "description": "HELLO with no signature trailer.",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff060700000030c945cbf2a560200203e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f005616c69636503"
+      ],
+      "expectedOutcome": "disconnect",
+      "reason": "hello REJECTED no signature trailer",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/MeshSigner.kt:478-495",
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4059-4062"
+      ]
+    },
+    {
+      "name": "frame_before_hello",
+      "description": "Any non-HELLO frame on a link that has not completed HELLO is dropped (not forwarded, not dispatched).",
+      "nowSec": 1760000000,
+      "framesHex": [
+        "03c945cbf2a5602002ffffffffffffffff06040000004968656c6c6f68e77800fb21647ff0bd8f9a2c60ad219bb00015371f17c1d7e2a43d7a72688c17315b7928eb3a2011d4b74c0c6fc6e28d218b43901abbd9c39ad849cb512505314ba603"
+      ],
+      "expectedOutcome": "drop",
+      "reason": "frame from unresolved link",
+      "citations": [
+        "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt:4699-4704"
+      ]
+    }
+  ]
+}
