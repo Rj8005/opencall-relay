@@ -5167,8 +5167,64 @@ class OfflineCallActivity : AppCompatActivity() {
         }.also { it.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt()) }
     }
 
-    /** Share OpenCall entry: just opens the share screen (Bluetooth / share-sheet send of the app's own APK). */
+    /** Share OpenCall: set when [launchShareApp] paused discovery, so it is restarted only if it was paused here. */
+    private var discoveryPausedForShare = false
+
+    /** Share OpenCall: true once the session has been seen in progress, so only a real
+     *  in-progress -> finished transition (not a stale Stopped replayed on registration) resumes discovery. */
+    private var shareWasInProgress = false
+    private var shareListenerRegistered = false
+
+    private val shareSessionListener: (com.opencall.relay.share.ShareState) -> Unit = { state ->
+        if (!state.isTerminal) {
+            shareWasInProgress = true
+        } else if (shareWasInProgress) {
+            shareWasInProgress = false
+            // Resume now only while this screen is in front; a background activity leaves discovery
+            // stopped (see onStop) and onResume restarts it.
+            if (activityResumed) resumeDiscoveryAfterShare("session ${state.javaClass.simpleName}")
+        }
+    }
+
+    private fun shareSessionInProgress(): Boolean = !com.opencall.relay.share.ShareSession.state.isTerminal
+
+    /** Idempotent: restarts exactly what [launchShareApp] paused, once. Main thread only. */
+    private fun resumeDiscoveryAfterShare(why: String) {
+        if (!discoveryPausedForShare) return
+        discoveryPausedForShare = false
+        Log.d("OFFTRACE", "SHARE: resuming discovery why=$why groupFormed=$currentGroupFormed")
+        resumeNearbyRefreshLoop()
+        if (!currentGroupFormed) {
+            transport.startDiscovery()
+            registerDnsSdLocalService()
+        }
+    }
+
+    /** Share OpenCall entry. Refuses while a mesh session exists (group formed, a transport, or the
+     *  Wi-Fi Direct state is CONNECTING/CONNECTED); otherwise pauses discovery — the same pause flag the
+     *  live-group path uses, so onDiscoveryStopped doesn't immediately re-arm it — and opens the share screen. */
     private fun launchShareApp() {
+        if (shareSessionInProgress()) {
+            startActivity(Intent(this, com.opencall.relay.share.ShareActivity::class.java))
+            return
+        }
+        val p2p = transport.currentState()
+        if (currentGroupFormed || mediaTransport != null ||
+            p2p == TransportState.CONNECTING || p2p == TransportState.CONNECTED
+        ) {
+            Toast.makeText(this, "End your mesh session before sharing the app", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!nearbyRefreshPaused) {
+            Log.d("OFFTRACE", "SHARE: pausing discovery for share p2p=$p2p")
+            pauseNearbyRefreshLoop()
+            discoveryPausedForShare = true
+        }
+        if (!shareListenerRegistered) {
+            shareListenerRegistered = true
+            com.opencall.relay.share.ShareSession.addListener(shareSessionListener)
+        }
+        transport.stopDiscovery()
         startActivity(Intent(this, com.opencall.relay.share.ShareActivity::class.java))
     }
 
@@ -8845,6 +8901,11 @@ class OfflineCallActivity : AppCompatActivity() {
         // screen is off" too — same onResume/onPause gate as the compass above.
         activityResumed = true
         updateRadarSweeping()
+        // Share OpenCall: restart the discovery launchShareApp paused, unless a share is still preparing/
+        // running (a hotspot and discovery would collide) — then shareSessionListener resumes it when it ends.
+        if (discoveryPausedForShare && !shareSessionInProgress()) {
+            resumeDiscoveryAfterShare("onResume")
+        }
     }
 
     override fun onPause() {
@@ -8897,6 +8958,10 @@ class OfflineCallActivity : AppCompatActivity() {
         // the timeout/rejoin-window/state-change event happens to land after
         // this exact instance was destroyed but before a replacement one
         // re-registers its own.
+        if (shareListenerRegistered) {
+            shareListenerRegistered = false
+            com.opencall.relay.share.ShareSession.removeListener(shareSessionListener)
+        }
         sosAlarm.onAutoStopTimeout = null
         sosSsidBroadcast.onRejoinWindow = null
         sosSsidBroadcast.onStateChanged = null

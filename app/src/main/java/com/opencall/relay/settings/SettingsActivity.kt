@@ -103,7 +103,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /** Share OpenCall: a row under "Offline mesh settings" built here (same card look as that row) rather
-     *  than in activity_settings.xml. Launches ShareActivity directly. */
+     *  than in activity_settings.xml. Launches ShareActivity directly; ShareApkService refuses with a
+     *  reason when the mesh/SOS is busy or the install can't be shared. */
     private fun addShareRow() {
         val anchor = binding.rowOfflineMeshSettings
         val parent = anchor.parent as? android.widget.LinearLayout ?: return
