@@ -4,15 +4,19 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.Manifest
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 
 /**
  * FIX 3: exists purely to anchor process priority for the duration of an offline
@@ -122,12 +126,44 @@ class OfflineCallService : Service() {
                 stopSelf()
             }
             else -> {
-                startForeground(NOTIF_ID, buildNotification())
+                enterForeground()
                 acquireWakeLock()
                 acquireWifiLock()
             }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * The three-argument startForeground form (API 29+) names the foreground service types this
+     * start claims. The two-argument form claims EVERY type declared in the manifest, which on
+     * targetSdk 34+ requires the matching runtime permission for each one (camera, microphone,
+     * location) even when the session never uses it. CONNECTED_DEVICE and DATA_SYNC are always
+     * claimed; the rest only while their permission is currently granted. ACTION_START is
+     * re-delivered on every startOfflineCallService() call, so a permission granted mid-session is
+     * picked up by the next start (startForeground may be called again to change the types).
+     */
+    private fun enterForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val types = foregroundServiceTypes()
+            Log.d("OFFTRACE", "FGS: startForeground types=0x${Integer.toHexString(types)}")
+            startForeground(NOTIF_ID, notification, types)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    private fun foregroundServiceTypes(): Int {
+        fun granted(permission: String) =
+            ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        if (granted(Manifest.permission.CAMERA)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        if (granted(Manifest.permission.RECORD_AUDIO)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        }
+        return types
     }
 
     /** FIX 2: untimed — released explicitly in the stop path (ACTION_STOP) and in
