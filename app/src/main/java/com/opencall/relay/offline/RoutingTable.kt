@@ -1,12 +1,16 @@
 package com.opencall.relay.offline
 
 import android.util.Log
+import com.opencall.relay.link.LinkPolicy
+import com.opencall.relay.link.LinkStreams
+import com.opencall.relay.link.VideoAllowed
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 /**
  * PHASE 3: v3 wire envelope, built/parsed in exactly one place so the GO's forwarding
@@ -80,10 +84,15 @@ class PeerLink(
     @Volatile var nodeId: Long,
     @Volatile var name: String,
     private val dataOut: DataOutputStream,
-    val dataIn: DataInputStream
+    val dataIn: DataInputStream,
+    /** Queue budgets and backpressure window for this link's radio; the default is the Wi-Fi/TCP policy,
+     *  whose values are exactly the constants this class used to hard-code. */
+    private val policy: LinkPolicy = LinkPolicy.TCP
 ) {
     companion object {
-        private const val CONTROL_QUEUE_CAPACITY = 128
+        // CONTROL/AUDIO/VIDEO queue capacities, the video high-water mark and the sustained-backpressure
+        // window now come from [policy] (LinkPolicy.TCP holds the former constants: control 128, audio 10,
+        // video 8, high-water 5, 10 s).
         // OCP PHASE 1: every capacity below is a TIME budget, not a frame
         // count picked for its own sake — the old caps (video 64 @30fps =
         // 2.13s, audio 256 x20ms = 5.12s) were delay lines, not queues; a
@@ -92,22 +101,18 @@ class PeerLink(
         // tripping onSustainedBackpressure. Latency must be bounded by the
         // budget below, never by "however many frames fit."
         //   audio  ~200ms @ 20ms/chunk -> 200/20  = 10 chunks
-        private const val AUDIO_QUEUE_CAPACITY = 10
         //   video  ~250ms @ 30fps      -> 250/1000*30 = 7.5 -> 8 frames
-        private const val VIDEO_QUEUE_CAPACITY = 8
         // PHASE 8 STEP 6 (OCP PHASE 1: now 60% of the new budget, not the
         // old one): once the video lane holds more than this many frames,
         // newly-enqueued video evicts a queued video frame (IDR-preserving —
         // see evictOneVideoFrame) — keeps video latency bounded under
         // sustained pressure without ever touching the control/audio lanes.
         //   8 * 0.6 = 4.8 -> 5 (round to nearest int)
-        private const val VIDEO_HIGH_WATER_MARK = 5
         // If the video lane stays over the high-water mark for this long
         // continuously, [onSustainedBackpressure] fires once — the owner (see
         // OfflineMediaTransport) marks this peer degraded per STEP 2's fault
         // isolation, since a socket that can't drain video for 10s straight
         // is functionally the same signal as a peer whose writes keep failing.
-        private const val SUSTAINED_BACKPRESSURE_MS = 10_000L
         private const val DROP_LOG_INTERVAL_MS = 1_000L
         // Byte offset of MeshFrame's type field within an ENCODED frame:
         // ver(1) + srcId(8) + dstId(8) + ttl(1) — see MeshFrame.encode/HEADER_SIZE.
@@ -115,8 +120,14 @@ class PeerLink(
         // registry — TYPE_FRAME=2, TYPE_AUDIO=3; TYPE_CONFIG=1 is treated as
         // CONTROL here deliberately (see classifyLane's doc), not video.
         private const val TYPE_BYTE_OFFSET = 18
+        private const val TYPE_CONFIG: Byte = 1
         private const val TYPE_FRAME: Byte = 2
         private const val TYPE_AUDIO: Byte = 3
+        // Mirrors of OfflineMediaTransport's TYPE_FRAME_TS / TYPE_CONFIG_LOW / TYPE_FRAME_LOW, used only by
+        // the non-default video policies (see blockedByVideoPolicy).
+        private const val TYPE_FRAME_TS: Byte = 37
+        private const val TYPE_CONFIG_LOW: Byte = 39
+        private const val TYPE_FRAME_LOW: Byte = 40
         // OCP PHASE 1.2: payload offset within an ENCODED frame — mirrors
         // (does not redefine) MeshFrame.encode's layout: TYPE_BYTE_OFFSET(18)
         // + type(1) + length(4) = 23, same arithmetic as MeshFrame's own
@@ -209,9 +220,15 @@ class PeerLink(
     // TYPE_FRAME_LOW.
     @Volatile var supportsSimulcast: Boolean = false
 
-    private val controlQueue = ArrayBlockingQueue<ByteArray>(CONTROL_QUEUE_CAPACITY)
-    private val audioQueue = ArrayBlockingQueue<ByteArray>(AUDIO_QUEUE_CAPACITY)
-    private val videoQueue = ArrayBlockingQueue<ByteArray>(VIDEO_QUEUE_CAPACITY)
+    private val controlQueue = ArrayBlockingQueue<ByteArray>(policy.controlQueue)
+    private val audioQueue = ArrayBlockingQueue<ByteArray>(policy.audioQueueChunks)
+    private val videoQueue = ArrayBlockingQueue<ByteArray>(policy.videoQueueFrames)
+    // 60% of the video budget, rounded (8 frames -> 5, the former constant).
+    private val videoHighWaterMark = (policy.videoQueueFrames * 0.6).roundToInt().coerceAtLeast(1)
+
+    /** The byte pipe this link sits on, when it was adopted through OfflineMediaTransport.adoptPeerStreams
+     *  (used for link-quality reporting); null for links built directly from a socket. */
+    @Volatile var streams: LinkStreams? = null
     // Counts total items across all three lanes so the writer thread can block
     // (interruptibly, via close()'s existing interrupt()) when everything is
     // empty instead of busy-polling three queues.
@@ -282,10 +299,22 @@ class PeerLink(
      *  its wire type byte; see [classifyLane]. */
     fun enqueue(frame: ByteArray) {
         if (closed) return
+        if (policy.videoAllowed != VideoAllowed.ALL && blockedByVideoPolicy(frame)) return
         when (classifyLane(frame)) {
             Lane.VIDEO -> enqueueVideo(frame)
             Lane.AUDIO -> enqueueNeverDrop(audioQueue, frame, "audio")
             Lane.CONTROL -> enqueueNeverDrop(controlQueue, frame, "control")
+        }
+    }
+
+    /** High-layer video (and, under NONE, the low layer too) is never sent over a link whose policy forbids it.
+     *  Only reached for non-default policies; the default (ALL) skips this entirely. */
+    private fun blockedByVideoPolicy(frame: ByteArray): Boolean {
+        if (frame.size <= TYPE_BYTE_OFFSET) return false
+        return when (frame[TYPE_BYTE_OFFSET]) {
+            TYPE_CONFIG, TYPE_FRAME, TYPE_FRAME_TS -> true
+            TYPE_CONFIG_LOW, TYPE_FRAME_LOW -> policy.videoAllowed == VideoAllowed.NONE
+            else -> false
         }
     }
 
@@ -326,7 +355,7 @@ class PeerLink(
 
     private fun enqueueVideo(frame: ByteArray) {
         var dropped = false
-        while (videoQueue.size > VIDEO_HIGH_WATER_MARK) {
+        while (videoQueue.size > videoHighWaterMark) {
             if (evictOneVideoFrame()) dropped = true else break
         }
         if (!videoQueue.offer(frame)) {
@@ -376,17 +405,17 @@ class PeerLink(
     fun videoQueueSnapshot(): List<ByteArray> = videoQueue.toList()
     fun videoQueueDepth(): Int = videoQueue.size
     fun audioQueueDepth(): Int = audioQueue.size
-    fun videoQueueCapacity(): Int = VIDEO_QUEUE_CAPACITY
-    fun audioQueueCapacity(): Int = AUDIO_QUEUE_CAPACITY
+    fun videoQueueCapacity(): Int = policy.videoQueueFrames
+    fun audioQueueCapacity(): Int = policy.audioQueueChunks
     fun totalVideoDropsCount(): Long = totalVideoDrops.get()
     fun totalAudioDropsCount(): Long = totalAudioDrops.get()
 
     private fun trackBackpressure() {
         val now = System.currentTimeMillis()
-        if (videoQueue.size > VIDEO_HIGH_WATER_MARK) {
+        if (videoQueue.size > videoHighWaterMark) {
             if (overMarkSinceMs == 0L) {
                 overMarkSinceMs = now
-            } else if (now - overMarkSinceMs >= SUSTAINED_BACKPRESSURE_MS) {
+            } else if (now - overMarkSinceMs >= policy.backpressureMs) {
                 overMarkSinceMs = now // re-arm — fires again if pressure keeps not clearing
                 onSustainedBackpressure?.invoke(this)
             }

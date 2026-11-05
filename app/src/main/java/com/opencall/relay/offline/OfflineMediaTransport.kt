@@ -43,6 +43,9 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import com.opencall.relay.link.LinkPolicy
+import com.opencall.relay.link.LinkStreams
+import com.opencall.relay.link.TcpLinkStreams
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -3929,7 +3932,25 @@ class OfflineMediaTransport(
      *  contract [handleNewConnection] already has (its existing callers are
      *  MediaServerAccept/MediaClientConnect, neither the main thread). */
     fun adoptPeerSocket(socket: Socket, outbound: Boolean) {
-        handleNewConnection(socket, outbound)
+        adoptPeerStreams(TcpLinkStreams(socket), outbound)
+    }
+
+    /** The single seam a non-TCP link (BLE L2CAP, in a later phase) enters through: any already-connected
+     *  [LinkStreams] gets the same PeerLink/HELLO/read-loop setup a socket does. [adoptPeerSocket] is now a
+     *  thin wrapper over this; the internal accept/connect paths still call [handleNewConnection], which
+     *  applies the socket options itself and shares [startPeerLink] with this. */
+    fun adoptPeerStreams(streams: LinkStreams, outbound: Boolean) {
+        val tcp = streams as? TcpLinkStreams
+        tcp?.optionsError?.let { logW("MEDIA: could not set socket options: $it") }
+        startPeerLink(
+            dout = streams.output,
+            din = streams.input,
+            remoteAddress = tcp?.remoteAddress,
+            outbound = outbound,
+            markAsPendingParent = false,
+            policy = LinkPolicy.forClass(streams.linkClass),
+            streams = streams
+        )
     }
 
     /** Called once a socket is connected, on whichever thread did the connecting (GO
@@ -3956,8 +3977,31 @@ class OfflineMediaTransport(
         } catch (e: Exception) {
             logW("MEDIA: could not set socket options: ${e.message}")
         }
-        val link = PeerLink(MeshFrame.PENDING_ID, "", DataOutputStream(s.getOutputStream()), DataInputStream(s.getInputStream()))
-        link.remoteAddress = s.inetAddress
+        startPeerLink(
+            dout = s.getOutputStream(),
+            din = s.getInputStream(),
+            remoteAddress = s.inetAddress,
+            outbound = outbound,
+            markAsPendingParent = markAsPendingParent,
+            policy = LinkPolicy.TCP,
+            streams = null
+        )
+    }
+
+    /** The part of [handleNewConnection] that doesn't touch a socket: wraps the byte streams in a PeerLink
+     *  (identity unresolved until its HELLO arrives), starts its writer and read loop and sends our HELLO. */
+    private fun startPeerLink(
+        dout: java.io.OutputStream,
+        din: java.io.InputStream,
+        remoteAddress: InetAddress?,
+        outbound: Boolean,
+        markAsPendingParent: Boolean,
+        policy: LinkPolicy,
+        streams: LinkStreams?
+    ) {
+        val link = PeerLink(MeshFrame.PENDING_ID, "", DataOutputStream(dout), DataInputStream(din), policy)
+        link.streams = streams
+        link.remoteAddress = remoteAddress
         link.isOutbound = outbound
         if (markAsPendingParent) pendingParentLink = link
         link.onDead = { deadLink -> handlePeerDisconnected(deadLink) }
