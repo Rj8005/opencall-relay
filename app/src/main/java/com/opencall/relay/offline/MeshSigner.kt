@@ -300,11 +300,8 @@ class MeshSigner(
         Log.d("OFFTRACE", "SIG: verify ok type=${header.type} from=${MeshFrame.hex(header.srcId)} x$n")
     }
 
-    private val seenLock = Any()
-    private val seenSignatures = object : LinkedHashMap<String, Long>(16, 0.75f, false) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
-            size > SEEN_SIG_CAPACITY
-    }
+    // A1.2: signatures are recorded only AFTER they verify — see SeenSignatureCache.
+    private val seenSignatures = SeenSignatureCache(SEEN_SIG_CAPACITY)
 
     private data class Pending(val header: MeshFrame.Header, val payload: ByteArray, val fromLink: PeerLink, val queuedAtMs: Long)
     private val pending = ConcurrentHashMap<Long, MutableList<Pending>>()
@@ -369,29 +366,31 @@ class MeshSigner(
             return VerifyResult.Reject
         }
 
+        // A1.2: pubkey lookup -> verify -> record seen. The signature enters the
+        // replay cache only once it has verified (see SeenSignatureCache).
         val sigKey = Base64.encodeToString(sig, Base64.NO_WRAP)
-        synchronized(seenLock) {
-            if (seenSignatures.containsKey(sigKey)) {
-                Log.d("OFFTRACE", "SIG: replay rejected type=${header.type} from=${MeshFrame.hex(header.srcId)} skew=${skew}s")
-                return VerifyResult.Reject
-            }
-            seenSignatures[sigKey] = System.currentTimeMillis()
-        }
-
         val pubkey = pubkeyForVerification(header.srcId)
-        if (pubkey == null) {
-            queuePending(header, payload, fromLink)
-            Log.d("OFFTRACE", "SIG: pubkey unknown for ${MeshFrame.hex(header.srcId)} — queued pending HELLO")
-            return VerifyResult.Queued
+        val admit = SeenSignatureCache.admit(seenSignatures, sigKey, pubkey != null) {
+            OfflineIdentity.verify(pubkey!!, buildSignedMaterial(header.srcId, header.dstId, header.type, timestamp, inner), sig)
         }
-
-        val signedMaterial = buildSignedMaterial(header.srcId, header.dstId, header.type, timestamp, inner)
-        return if (OfflineIdentity.verify(pubkey, signedMaterial, sig)) {
-            logVerifyOk(header)
-            VerifyResult.Accepted(inner)
-        } else {
-            Log.w("OFFTRACE", "SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature")
-            VerifyResult.Reject
+        return when (admit) {
+            SeenSignatureCache.Admit.ACCEPTED -> {
+                logVerifyOk(header)
+                VerifyResult.Accepted(inner)
+            }
+            SeenSignatureCache.Admit.REPLAY -> {
+                Log.d("OFFTRACE", "SIG: replay rejected type=${header.type} from=${MeshFrame.hex(header.srcId)} skew=${skew}s")
+                VerifyResult.Reject
+            }
+            SeenSignatureCache.Admit.UNKNOWN_PUBKEY -> {
+                queuePending(header, payload, fromLink)
+                Log.d("OFFTRACE", "SIG: pubkey unknown for ${MeshFrame.hex(header.srcId)} — queued pending HELLO")
+                VerifyResult.Queued
+            }
+            SeenSignatureCache.Admit.BAD_SIGNATURE -> {
+                Log.w("OFFTRACE", "SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature")
+                VerifyResult.Reject
+            }
         }
     }
 
@@ -419,32 +418,35 @@ class MeshSigner(
             return CarriedVerifyResult.Reject
         }
 
-        val pubkey = pubkeyForVerification(originId)
-        if (pubkey == null) {
-            queuePendingCarried(originId, finalDstId, innerType, inner, carrierId, hopCount)
-            Log.d("OFFTRACE", "SIG: pubkey unknown for carried ${MeshFrame.hex(originId)} — queued pending HELLO")
-            return CarriedVerifyResult.Queued
-        }
-
-        // A4: the SAME seen-signature dedupe as the live path — a genuine
-        // carried SOS delivered twice (e.g. via two different mules, each
+        // A1.2: pubkey lookup -> verify -> record seen, shared with the live
+        // path. A4: the SAME seen-signature dedupe as the live path — a genuine
+        // carried frame delivered twice (e.g. via two different mules, each
         // assigning their own carrier msgId to the same underlying signed
-        // frame) must not be verified-and-alarmed twice.
+        // frame) must not be verified-and-dispatched twice.
+        val pubkey = pubkeyForVerification(originId)
         val sigKey = Base64.encodeToString(split.signature, Base64.NO_WRAP)
-        synchronized(seenLock) {
-            if (seenSignatures.containsKey(sigKey)) {
-                Log.d("OFFTRACE", "SIG: carried replay rejected type=$innerType from=${MeshFrame.hex(originId)}")
-                return CarriedVerifyResult.Reject
+        val admit = SeenSignatureCache.admit(seenSignatures, sigKey, pubkey != null) {
+            verifyCarriedTrailer(originId, finalDstId, innerType, split, pubkey!!)
+        }
+        return when (admit) {
+            SeenSignatureCache.Admit.ACCEPTED -> {
+                Log.d("OFFTRACE", "SIG: carried verify ok type=$innerType from=${MeshFrame.hex(originId)}")
+                CarriedVerifyResult.Accepted(split.innerPayload, split.timestampSec)
             }
-            seenSignatures[sigKey] = System.currentTimeMillis()
+            SeenSignatureCache.Admit.REPLAY -> {
+                Log.d("OFFTRACE", "SIG: carried replay rejected type=$innerType from=${MeshFrame.hex(originId)}")
+                CarriedVerifyResult.Reject
+            }
+            SeenSignatureCache.Admit.UNKNOWN_PUBKEY -> {
+                queuePendingCarried(originId, finalDstId, innerType, inner, carrierId, hopCount)
+                Log.d("OFFTRACE", "SIG: pubkey unknown for carried ${MeshFrame.hex(originId)} — queued pending HELLO")
+                CarriedVerifyResult.Queued
+            }
+            SeenSignatureCache.Admit.BAD_SIGNATURE -> {
+                Log.w("OFFTRACE", "SIG: carried verify FAILED type=$innerType from=${MeshFrame.hex(originId)} reason=bad_signature")
+                CarriedVerifyResult.Reject
+            }
         }
-
-        if (!verifyCarriedTrailer(originId, finalDstId, innerType, split, pubkey)) {
-            Log.w("OFFTRACE", "SIG: carried verify FAILED type=$innerType from=${MeshFrame.hex(originId)} reason=bad_signature")
-            return CarriedVerifyResult.Reject
-        }
-        Log.d("OFFTRACE", "SIG: carried verify ok type=$innerType from=${MeshFrame.hex(originId)}")
-        return CarriedVerifyResult.Accepted(split.innerPayload, split.timestampSec)
     }
 
     // OCP PHASE 3/G6: [capabilities] defaults to 0 — a peer whose HELLO
@@ -515,18 +517,21 @@ class MeshSigner(
                 Log.d("OFFTRACE", "SIG: replay rejected type=${header.type} from=${MeshFrame.hex(header.srcId)} skew=${skew}s")
                 return null
             }
+            // A1.2: verify -> record seen (the pubkey is embedded, so it is always "known").
             val sigKey = Base64.encodeToString(sig, Base64.NO_WRAP)
-            synchronized(seenLock) {
-                if (seenSignatures.containsKey(sigKey)) {
+            val admit = SeenSignatureCache.admit(seenSignatures, sigKey, true) {
+                OfflineIdentity.verify(decoded.pubkey, buildSignedMaterial(header.srcId, header.dstId, header.type, timestamp, inner), sig)
+            }
+            when (admit) {
+                SeenSignatureCache.Admit.ACCEPTED -> Unit
+                SeenSignatureCache.Admit.REPLAY -> {
                     Log.d("OFFTRACE", "SIG: replay rejected type=${header.type} from=${MeshFrame.hex(header.srcId)} skew=${skew}s")
                     return null
                 }
-                seenSignatures[sigKey] = System.currentTimeMillis()
-            }
-            val signedMaterial = buildSignedMaterial(header.srcId, header.dstId, header.type, timestamp, inner)
-            if (!OfflineIdentity.verify(decoded.pubkey, signedMaterial, sig)) {
-                Log.w("OFFTRACE", "SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature")
-                return null
+                else -> {
+                    Log.w("OFFTRACE", "SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature")
+                    return null
+                }
             }
         }
 
