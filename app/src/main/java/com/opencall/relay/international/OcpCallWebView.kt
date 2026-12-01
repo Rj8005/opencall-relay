@@ -9,7 +9,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
-import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -44,13 +43,9 @@ import com.opencall.relay.account.AccountStore
  * hidden, nothing left for the MutationObserver to catch) — both paths are
  * written to coexist without conflict.
  *
- * The `@JavascriptInterface` credential bridge from the previous, narrower
- * design (a scoped `/call` page reading a signed-in SIP account) is kept —
- * harmless if the page's own JS never calls it, ready if opencall.space
- * ever wants device-stored credentials — but PART 1's own fetch of the live
- * site shows it already generates its own OCP identity client-side with no
- * sign-in gate, so nothing here blocks on [AccountStore] having a SIP
- * account the way the old design did.
+ * A1.4: the `@JavascriptInterface` credential bridge (OcpNativeBridge) that
+ * exposed the SIP username/password to page JS has been removed; this WebView
+ * has no native bridge of any kind.
  */
 class OcpCallWebView(private val activity: AppCompatActivity) {
 
@@ -62,13 +57,6 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
     // we asked for actually carried the app-mode query string, so
     // [injectAppModeSafetyNet] only ever runs when it's meaningful.
     private var appModeActive = false
-
-    inner class OcpCredentialBridge(private val username: String, private val password: String) {
-        @JavascriptInterface
-        fun getUsername(): String = username
-        @JavascriptInterface
-        fun getPassword(): String = password
-    }
 
     // PART 0: same Activity-alive guard as every other permission-result
     // path in this app — see PhoneTabController's own doc for why.
@@ -94,13 +82,8 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
         webView.settings.mediaPlaybackRequiresUserGesture = false
         webView.settings.domStorageEnabled = true
 
-        val account = AccountStore.get(activity)
-        val username = account.sipUsername
-        val password = username?.let { AccountStore.decryptSipPassword(activity) }
-        if (username != null && password != null) {
-            webView.addJavascriptInterface(OcpCredentialBridge(username, password), "OcpNativeBridge")
-        }
-
+        // A1.4: no JS<->native bridge. The former OcpNativeBridge handed the SIP
+        // username/password to whatever script ran on the page.
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
