@@ -22,6 +22,7 @@ import android.util.Log
 import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.security.SecureRandom
 
 /** OCP CONNECT REBUILD PART 1: the single serialized state machine every
  *  WifiP2pManager call in this class is gated by — see [WifiDirectManager]'s
@@ -272,8 +273,8 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
         }
 
         /** The two 8-byte big-endian nodeIds, lower value first — the one
-         *  piece of input material both [deriveFallbackNetworkName] and
-         *  [deriveFallbackPassphrase] share, order-independent so either
+         *  piece of input material [deriveFallbackNetworkName] uses,
+         *  order-independent so either
          *  device (GO or joiner) arrives at the identical 16 bytes from
          *  nothing but the two nodeIds. */
         private fun sortedNodeIdBytes(nodeIdA: Long, nodeIdB: Long): ByteArray {
@@ -294,50 +295,33 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             return NETWORK_NAME_PREFIX + base32Encode(digest, 6)
         }
 
-        /** BUG (MAKE THE INVITE ACTUALLY TRANSMIT) FIX PART 3.2: the
-         *  createGroup-FALLBACK WPA2-PSK passphrase — a DIFFERENT SHA-256
-         *  input (literal "ocp-pw" prefix) than
-         *  [deriveFallbackNetworkName]'s, so the name and the passphrase
-         *  are never derivable from one another. base32, first 12 chars —
-         *  comfortably over WPA2's 8-char minimum, well under its 63-char
-         *  maximum. */
-        fun deriveFallbackPassphrase(nodeIdA: Long, nodeIdB: Long): String {
-            val material = "ocp-pw".toByteArray(Charsets.US_ASCII) + sortedNodeIdBytes(nodeIdA, nodeIdB)
-            val digest = MessageDigest.getInstance("SHA-256").digest(material)
-            return base32Encode(digest, 12)
-        }
-
-        /** PART "HASSLE-FREE JOIN" 1.1: the HOST-AND-SHOW flow's credential
-         *  derivation — deliberately from ONE nodeId only, unlike
-         *  [deriveFallbackNetworkName]/[deriveFallbackPassphrase] above
-         *  (which need BOTH sides' nodeIds because that fallback is reached
-         *  only once a SPECIFIC peer's invite has already stalled for 25s).
-         *  Here there is no peer to wait on at all: the host derives these
-         *  the instant "Start a group" is tapped, so [host] can run
-         *  immediately with no discovery, no invite frame, no timeout — and
-         *  any joiner (QR scan, or a BLE "group open" sighting — see
-         *  MeshBleBeacon's own doc) recomputes the IDENTICAL pair from
-         *  nothing but the host's nodeId, which is all either join path
-         *  ever needs to learn.
+        /** PART "HASSLE-FREE JOIN" 1.1: the HOST-AND-SHOW flow's network
+         *  name, derived from ONE nodeId (an SSID is public by nature).
+         *  A1.1: the PASSPHRASE is no longer derived — see
+         *  [generateGroupPassphrase].
          *
          *    networkName = "DIRECT-ocp-" + base32(sha256(hostNodeId))[0..5]
-         *    passphrase  = base32(sha256("ocp-pw" || hostNodeId))[0..12]
          *
-         *  Same base32/prefix/length choices as the fallback pair above —
-         *  "DIRECT-" is a hard Android P2P requirement, the "ocp-pw" prefix
-         *  on the passphrase input is a DIFFERENT SHA-256 input than the
-         *  network name's, so one is never derivable from the other. */
+         *  "DIRECT-" is a hard Android P2P requirement. */
         fun deriveHostNetworkName(hostNodeId: Long): String {
             val bytes = ByteBuffer.allocate(8).putLong(hostNodeId).array()
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
             return NETWORK_NAME_PREFIX + base32Encode(digest, 6)
         }
 
-        fun deriveHostPassphrase(hostNodeId: Long): String {
-            val material = "ocp-pw".toByteArray(Charsets.US_ASCII) + ByteBuffer.allocate(8).putLong(hostNodeId).array()
-            val digest = MessageDigest.getInstance("SHA-256").digest(material)
-            return base32Encode(digest, 12)
+        /** A1.1: a fresh random WPA2-PSK passphrase for ONE hosted group —
+         *  [GROUP_PASSPHRASE_CHARS] chars of the RFC 4648 base32 alphabet
+         *  (80 bits) from [SecureRandom]. Deliberately NOT derived from any
+         *  nodeId (nodeIds are broadcast over BLE): a joiner learns it only
+         *  from the hosting QR. The SSID above is public by nature and
+         *  stays derived. */
+        fun generateGroupPassphrase(random: SecureRandom = SecureRandom()): String {
+            val sb = StringBuilder(GROUP_PASSPHRASE_CHARS)
+            repeat(GROUP_PASSPHRASE_CHARS) { sb.append(BASE32_ALPHABET[random.nextInt(BASE32_ALPHABET.length)]) }
+            return sb.toString()
         }
+
+        const val GROUP_PASSPHRASE_CHARS = 16
 
         fun explicitGroupsSupported(sdkInt: Int): Boolean = sdkInt >= EXPLICIT_GROUP_MIN_SDK
 
@@ -367,16 +351,14 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             displayName: String,
             shortNodeIdHex: String,
             protocolVersion: String,
-            waitingForShortId: String?,
-            groupNetworkName: String?,
-            groupPassphrase: String?
+            waitingForShortId: String?
         ): Map<String, String> = buildMap {
+            // A1.1: group credentials (ss/pw) are never published — DNS-SD
+            // TXT is broadcast in the clear. Joiners get them from the QR only.
             put("n", displayName)
             put("id", shortNodeIdHex)
             put("v", protocolVersion)
             if (waitingForShortId != null) put("gp", waitingForShortId)
-            if (groupNetworkName != null) put("ss", groupNetworkName)
-            if (groupPassphrase != null) put("pw", groupPassphrase)
         }
     }
 
@@ -742,29 +724,15 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
      *  why createGroup (what this accompanies) is a FALLBACK, not the
      *  primary invite.
      *
-     *  BUG (GROUP FORMS, NOBODY JOINS) FIX: [groupNetworkName]/[groupPassphrase],
-     *  when non-null, add "ss"/"pw" fields carrying the GO's actual live group
-     *  credentials (read from WifiP2pGroup by the caller — the framework is the
-     *  source of truth for what the group ACTUALLY is, not the derived values
-     *  [deriveFallbackNetworkName]/[deriveFallbackPassphrase] compute before
-     *  it exists). The joiner still falls back to deriving them if these are
-     *  absent (an older peer, or a caller that hasn't read group info back yet).
-     *
-     *  SECURITY NOTE: DNS-SD TXT records are broadcast in the clear — anyone
-     *  in Wi-Fi Direct range can read "pw" off the air, same as they could
-     *  read it off any other unauthenticated Wi-Fi Direct invite. This is a
-     *  deliberate tradeoff, not an oversight: it only exposes the WFD-layer
-     *  group password, and this app's actual security (peer identity, message
-     *  integrity) rests entirely on the Ed25519 HELLO/signing layer that runs
-     *  *after* this link exists — see MeshSigner's class doc. */
+     *  A1.1: group credentials (ss/pw) are NEVER published here — DNS-SD
+     *  TXT is broadcast in the clear. A joiner gets them only from the
+     *  hosting QR. */
     @SuppressLint("MissingPermission")
     fun registerLocalService(
         displayName: String,
         shortNodeIdHex: String,
         protocolVersion: String,
         waitingForShortId: String? = null,
-        groupNetworkName: String? = null,
-        groupPassphrase: String? = null,
         onResult: ((Boolean) -> Unit)? = null
     ) {
         val ch = channel
@@ -784,7 +752,7 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             onResult?.invoke(false)
             return
         }
-        val record = buildDnsSdRecord(displayName, shortNodeIdHex, protocolVersion, waitingForShortId, groupNetworkName, groupPassphrase)
+        val record = buildDnsSdRecord(displayName, shortNodeIdHex, protocolVersion, waitingForShortId)
         val info = WifiP2pDnsSdServiceInfo.newInstance(DNSSD_INSTANCE_NAME, DNSSD_SERVICE_TYPE, record)
         logCall("clearLocalServices", "registerLocalService")
         manager.clearLocalServices(ch, object : WifiP2pManager.ActionListener {

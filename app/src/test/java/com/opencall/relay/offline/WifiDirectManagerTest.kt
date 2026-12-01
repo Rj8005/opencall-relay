@@ -141,33 +141,6 @@ class WifiDirectManagerTest {
         assertTrue(a.startsWith("DIRECT-ocp-"))
     }
 
-    @Test
-    fun `deriveFallbackPassphrase is order-independent — either side computes the identical string`() {
-        val a = WifiDirectManager.deriveFallbackPassphrase(0xbb1c2b0c02dd475cUL.toLong(), 0x7fff00000001a30dL)
-        val b = WifiDirectManager.deriveFallbackPassphrase(0x7fff00000001a30dL, 0xbb1c2b0c02dd475cUL.toLong())
-        assertEquals(a, b)
-    }
-
-    @Test
-    fun `deriveFallbackPassphrase is at least 8 characters (WPA2-PSK minimum)`() {
-        val p = WifiDirectManager.deriveFallbackPassphrase(1L, 2L)
-        assertTrue("passphrase '$p' is only ${p.length} chars", p.length >= 8)
-    }
-
-    @Test
-    fun `deriveFallbackPassphrase differs for a different pair of nodeIds`() {
-        val p1 = WifiDirectManager.deriveFallbackPassphrase(1L, 2L)
-        val p2 = WifiDirectManager.deriveFallbackPassphrase(1L, 3L)
-        assertFalse(p1 == p2)
-    }
-
-    @Test
-    fun `deriveFallbackNetworkName and deriveFallbackPassphrase never produce the same string — different hash inputs`() {
-        val name = WifiDirectManager.deriveFallbackNetworkName(1L, 2L)
-        val pass = WifiDirectManager.deriveFallbackPassphrase(1L, 2L)
-        assertFalse(name.removePrefix("DIRECT-ocp-") == pass.take(6))
-    }
-
     // ── PART "HASSLE-FREE JOIN" 1.1: single-nodeId credential derivation ──
 
     @Test
@@ -179,28 +152,33 @@ class WifiDirectManagerTest {
     }
 
     @Test
-    fun `deriveHostPassphrase is a pure function of the host nodeId alone`() {
-        val a = WifiDirectManager.deriveHostPassphrase(0x1122334455667788L)
-        val b = WifiDirectManager.deriveHostPassphrase(0x1122334455667788L)
-        assertEquals(a, b)
-        assertTrue("passphrase '$a' is only ${a.length} chars", a.length >= 8)
+    fun `generateGroupPassphrase is 16 chars of the base32 alphabet (WPA2-PSK length ok)`() {
+        val p = WifiDirectManager.generateGroupPassphrase()
+        assertEquals(WifiDirectManager.GROUP_PASSPHRASE_CHARS, p.length)
+        assertTrue(p.length in 8..63)
+        assertTrue("passphrase '$p' has chars outside A-Z2-7", p.all { it in 'A'..'Z' || it in '2'..'7' })
     }
 
     @Test
-    fun `two different host nodeIds derive different credentials`() {
+    fun `generateGroupPassphrase is random — consecutive calls differ`() {
+        val seen = (1..50).map { WifiDirectManager.generateGroupPassphrase() }.toSet()
+        assertEquals(50, seen.size)
+    }
+
+    @Test
+    fun `generateGroupPassphrase takes no nodeId — it cannot be derived from one`() {
+        // Same SSID input, different passphrases: nothing a listener can
+        // recompute from the (public) host nodeId.
+        val ssid = WifiDirectManager.deriveHostNetworkName(0x1122334455667788L)
+        assertTrue(ssid.startsWith("DIRECT-ocp-"))
+        assertFalse(WifiDirectManager.generateGroupPassphrase() == WifiDirectManager.generateGroupPassphrase())
+    }
+
+    @Test
+    fun `two different host nodeIds derive different network names`() {
         val nameA = WifiDirectManager.deriveHostNetworkName(1L)
         val nameB = WifiDirectManager.deriveHostNetworkName(2L)
         assertFalse(nameA == nameB)
-        val passA = WifiDirectManager.deriveHostPassphrase(1L)
-        val passB = WifiDirectManager.deriveHostPassphrase(2L)
-        assertFalse(passA == passB)
-    }
-
-    @Test
-    fun `deriveHostNetworkName and deriveHostPassphrase never produce the same string`() {
-        val name = WifiDirectManager.deriveHostNetworkName(42L)
-        val pass = WifiDirectManager.deriveHostPassphrase(42L)
-        assertFalse(name.removePrefix("DIRECT-ocp-") == pass.take(6))
     }
 
     @Test
@@ -228,31 +206,27 @@ class WifiDirectManagerTest {
     fun `gp is present whenever waitingForShortId is set`() {
         val record = WifiDirectManager.buildDnsSdRecord(
             displayName = "Alice", shortNodeIdHex = "abc123", protocolVersion = "7",
-            waitingForShortId = "01a30d", groupNetworkName = null, groupPassphrase = null
+            waitingForShortId = "01a30d"
         )
         assertEquals("01a30d", record["gp"])
     }
 
     @Test
-    fun `ss and pw appear alongside an existing gp — re-publishing live credentials never drops the invite`() {
-        val record = WifiDirectManager.buildDnsSdRecord(
+    fun `the record never carries group credentials — ss and pw are absent`() {
+        val withGp = WifiDirectManager.buildDnsSdRecord(
             displayName = "Alice", shortNodeIdHex = "abc123", protocolVersion = "7",
-            waitingForShortId = "01a30d", groupNetworkName = "DIRECT-ocp-ZNQCYD", groupPassphrase = "deadbeef1234"
+            waitingForShortId = "01a30d"
         )
-        assertEquals("01a30d", record["gp"])
-        assertEquals("DIRECT-ocp-ZNQCYD", record["ss"])
-        assertEquals("deadbeef1234", record["pw"])
-    }
-
-    @Test
-    fun `gp, ss and pw are all absent from the record when null`() {
-        val record = WifiDirectManager.buildDnsSdRecord(
+        val withoutGp = WifiDirectManager.buildDnsSdRecord(
             displayName = "Alice", shortNodeIdHex = "abc123", protocolVersion = "7",
-            waitingForShortId = null, groupNetworkName = null, groupPassphrase = null
+            waitingForShortId = null
         )
-        assertFalse(record.containsKey("gp"))
-        assertFalse(record.containsKey("ss"))
-        assertFalse(record.containsKey("pw"))
+        for (record in listOf(withGp, withoutGp)) {
+            assertFalse(record.containsKey("ss"))
+            assertFalse(record.containsKey("pw"))
+        }
+        assertFalse(withoutGp.containsKey("gp"))
+        assertEquals(setOf("n", "id", "v"), withoutGp.keys)
     }
 
     // ── BUG (QUIESCE IS DELETING THE PEER) FIX ──────────────────────────────

@@ -629,24 +629,12 @@ class OfflineCallActivity : AppCompatActivity() {
         }
     }
 
-    /** 2.2: "one tap joins" — the no-camera path, sharing the exact same
-     *  discovery-free explicit-group [wifiDirect.connect] call
-     *  [handleScannedQr] uses (see that function's own doc for why a
-     *  placeholder [WifiP2pDevice] is correct here — the explicit branch
-     *  never reads its address), with credentials RE-DERIVED locally from
-     *  [hostNodeId] rather than transmitted (see
-     *  WifiDirectManager.deriveHostNetworkName/deriveHostPassphrase). */
+    /** A1.1: the BLE "open group" row can no longer one-tap join — that
+     *  re-derived the passphrase from the host nodeId, which any listener can
+     *  do. The credentials are only in the host QR now. */
     private fun joinOpenGroup(hostNodeId: Long) {
-        if (connectRequested || isLocalGroupOwner) return
-        connectRequested = true
-        formedAtLeastOnceThisAttempt = false
-        val networkName = WifiDirectManager.deriveHostNetworkName(hostNodeId)
-        val passphrase = WifiDirectManager.deriveHostPassphrase(hostNodeId)
-        Log.d("OFFTRACE", "INVITE: path=connect-ble peer=${MeshFrame.hex(hostNodeId)} reason=ble-open-group")
-        wifiDirect.connect(WifiP2pDevice(), MeshFrame.hex(hostNodeId), networkName, passphrase) { ok ->
-            runOnUiThread { if (!ok) connectRequested = false }
-        }
-        Toast.makeText(this, "Joining…", Toast.LENGTH_SHORT).show()
+        Log.d("OFFTRACE", "INVITE: invite needs QR peer=${MeshFrame.hex(hostNodeId)} reason=ble-open-group")
+        Toast.makeText(this, "Scan the host's QR code to join", Toast.LENGTH_LONG).show()
     }
 
     private fun refreshOpenGroupsEmptyState() {
@@ -1567,59 +1555,17 @@ class OfflineCallActivity : AppCompatActivity() {
      *  defensively) can't retry twice. */
     private fun onConnectDeadlineFired(peerTag: String) {
         val nodeId = pendingInviteTargetNodeId ?: return
-        val device = pendingInviteTargetDevice ?: return
         if (MeshFrame.hex(nodeId) != peerTag) return
         pendingInviteTargetNodeId = null
         pendingInviteTargetDevice = null
-        // BUG (MAKE THE INVITE ACTUALLY TRANSMIT) FIX PART 3: the fallback's
-        // derived credentials (3.2) need the PEER's real nodeId — [nodeId]
-        // here is only real if this row was actually resolved (by BLE, the
-        // roster, or DNS-SD) before the tap; an ADDRESS_KEY_TAG/synthetic
-        // placeholder can't be used as a real identity to derive a shared
-        // passphrase from, so there is no fallback for a peer nobody has
-        // ever identified — the connect() failure alone stands.
-        if (isSyntheticKey(nodeId) || isAddressKey(nodeId)) {
-            Log.d("OFFTRACE", "P2P: connect deadline peer=$peerTag — no resolved nodeId, no fallback possible")
-            return
-        }
-        connectFallbackInProgressForNodeId = nodeId
-        attemptCreateGroupFallback(nodeId, device)
-    }
-
-    /** BUG (MAKE THE INVITE ACTUALLY TRANSMIT) FIX PART 3.1: the DEMOTED
-     *  second attempt — createGroup() plus DNS-SD/BLE advertising, tried
-     *  exactly once, only after connect()'s deadline (see
-     *  [onConnectDeadlineFired]). Derives networkName/passphrase per 3.2
-     *  from the two real nodeIds (order-independent — the peer, once it
-     *  recognizes the "gp"/BLE invite-target signal, computes the identical
-     *  values itself with nothing secret ever crossing the wire). */
-    private fun attemptCreateGroupFallback(targetNodeId: Long, targetDevice: WifiP2pDevice) {
-        val peerTag = MeshFrame.hex(targetNodeId)
-        logInvitePath("createGroup-fallback", peerTag, transmitted = false, reason = "connect-deadline")
-        connectRequested = true
-        formedAtLeastOnceThisAttempt = false
-        startWaitingForExplicitJoin(targetNodeId, targetDevice.deviceAddress)
-        val localNodeId = nodeIdBytesToLong(OfflineIdentity.nodeId(applicationContext))
-        val networkName = WifiDirectManager.deriveFallbackNetworkName(localNodeId, targetNodeId)
-        val passphrase = WifiDirectManager.deriveFallbackPassphrase(localNodeId, targetNodeId)
-        // LEAK (PART 1.3): host() (explicit createGroup with a derived
-        // networkName/passphrase) has no interface equivalent — Wi-Fi-Direct
-        // is the only transport with a "become the owner and wait" concept.
-        wifiDirect.host(peerTag, networkName, passphrase) { ok ->
-            runOnUiThread {
-                connectFallbackInProgressForNodeId = null
-                if (!ok) {
-                    connectRequested = false
-                    stopWaitingForExplicitJoin()
-                    val d = nearbyDevices[targetNodeId] ?: return@runOnUiThread
-                    d.inviteStatus = InviteStatus.FAILED
-                    d.failReason = "connect failed"
-                    notifyNearbyAdaptersChanged()
-                    logInvitePath("createGroup-fallback", peerTag, transmitted = false, reason = "createGroup-failed")
-                }
-                // success: same "stays INVITING until roster shows JOINED" contract.
-            }
-        }
+        // A1.1: the createGroup fallback is gone — it needed a passphrase
+        // both phones could derive from nodeIds (and publish over TXT/BLE),
+        // which is exactly what made the group joinable by anyone nearby.
+        // No channel here is encrypted to the invitee, so the only way to
+        // hand over credentials is the host QR. sendWifiInvite's own
+        // connect() callback marks the row FAILED right after this deadline.
+        logInvitePath("invite-needs-qr", peerTag, transmitted = false, reason = "connect-deadline")
+        Log.d("OFFTRACE", "INVITE: invite needs QR peer=$peerTag")
     }
 
     // OCP CONNECT REBUILD PART 3: the target this device is currently
@@ -1662,7 +1608,6 @@ class OfflineCallActivity : AppCompatActivity() {
     // working credentials. Cleared whenever this device stops hosting
     // (leaveGroup/resetConnectionAttemptState).
     private var hostedGroupNetworkName: String? = null
-    private var hostedGroupPassphrase: String? = null
     private var inviteDeadlineRunnable: Runnable? = null
     private var inviteDeadlineStartedAtMs = 0L
     // BUG (MAKE THE INVITE ACTUALLY TRANSMIT) FIX PART 1: the invite-tap's
@@ -1757,89 +1702,6 @@ class OfflineCallActivity : AppCompatActivity() {
         if (invitedPeerAssociated(clients.map { it.deviceAddress }, targetAddress)) {
             Log.d("OFFTRACE", "P2P: invited peer associated ($targetAddress) — clearing gp")
             stopWaitingForExplicitJoin()
-        }
-    }
-
-    // OCP CONNECT REBUILD PART 3: keys this device has already attempted
-    // (or is currently attempting) an auto-join for — prevents repeated
-    // gp-signal callbacks (fired on every discovery pass / BLE sighting,
-    // not just once) from issuing a second connect() while one is already
-    // in flight for the same peer. BUG (MAKE THE INVITE ACTUALLY TRANSMIT)
-    // FIX: shared by both trigger channels below, prefixed ("dnssd:"/"ble:")
-    // so a peer reachable by both never collides into one shared entry —
-    // each channel gets its own attempt.
-    private val explicitJoinAttempted = mutableSetOf<String>()
-
-    /** OCP CONNECT REBUILD PART 3: the DNS-SD half of the joiner-side "gp"
-     *  signal — called from [onServiceTxtRecordFound] when a peer's TXT
-     *  record advertises "gp" matching THIS device's own short node id AND
-     *  has already published its live group's "ss"/"pw". DNS-SD's own "gp"/
-     *  "id" fields are truncated 24-bit shortIds, not full nodeIds, so this
-     *  channel has no way to derive matching credentials independently —
-     *  ss/pw read straight off the wire are its ONLY source; until both
-     *  arrive, this simply isn't called yet (the same "gp" TXT record keeps
-     *  re-arriving every discovery pass until they do). A no-op if this
-     *  device is already mid-connect/hosting, or already attempted for this
-     *  exact peer. */
-    private fun maybeAutoJoinExplicitGroupViaDnsSd(hostAddress: String, networkName: String, passphrase: String) {
-        if (isLocalGroupOwner || connectRequested) return
-        if (!explicitJoinAttempted.add("dnssd:$hostAddress")) return
-        val device = nearbyDevices.values.firstOrNull { it.wifiDevice?.deviceAddress == hostAddress }?.wifiDevice ?: return
-        Log.d("OFFTRACE", "P2P: auto-join triggered host=$hostAddress via gp TXT signal (dns-sd)")
-        connectRequested = true
-        formedAtLeastOnceThisAttempt = false
-        // LEAK (PART 1.3): raw WifiP2pDevice + explicit networkName/passphrase.
-        wifiDirect.connect(device, hostAddress, networkName, passphrase) { ok ->
-            runOnUiThread {
-                if (!ok) {
-                    connectRequested = false
-                    explicitJoinAttempted.remove("dnssd:$hostAddress")
-                }
-            }
-        }
-    }
-
-    /** BUG (MAKE THE INVITE ACTUALLY TRANSMIT) FIX PART 4.2: the BLE half of
-     *  the joiner-side signal — called from MeshBleBeacon's invite-target
-     *  match when a peer's advertisement carries an invite-target equal to
-     *  THIS device's own short node id. Unlike DNS-SD, the SAME BLE
-     *  advertisement already carries the sender's full 64-bit nodeId
-     *  ([hostNodeId] — see OcpBeaconPayload's own nodeId field), so
-     *  credentials are derived directly per 3.2, no ss/pw round-trip needed.
-     *
-     *  LIMITATION: still needs an actual WifiP2pDevice to call connect() on
-     *  — BLE and Wi-Fi Direct are separate radios/identity namespaces with
-     *  no address correlation between them in this app (the same gap that
-     *  keeps a WFD sighting and a BLE sighting of the same physical device
-     *  as two separate nearbyDevices rows until DNS-SD bridges them, which
-     *  this whole bug thread is about not depending on). Falls back to "the
-     *  one currently-unresolved WFD sighting, if there's exactly one" —
-     *  correct in the tested single-peer scenario, not a general multi-peer
-     *  solution. */
-    private fun maybeAutoJoinExplicitGroupViaBle(hostNodeId: Long) {
-        if (isLocalGroupOwner || connectRequested) return
-        val key = "ble:${MeshFrame.hex(hostNodeId)}"
-        if (!explicitJoinAttempted.add(key)) return
-        val device = nearbyDevices[hostNodeId]?.wifiDevice
-            ?: nearbyDevices.values.singleOrNull { it.wifiDevice != null && it.reachability == Reachability.UNRESOLVED }?.wifiDevice
-        if (device == null) {
-            explicitJoinAttempted.remove(key) // not yet visible over WFD — try again next sighting
-            return
-        }
-        val localNodeId = nodeIdBytesToLong(OfflineIdentity.nodeId(applicationContext))
-        val networkName = WifiDirectManager.deriveFallbackNetworkName(localNodeId, hostNodeId)
-        val passphrase = WifiDirectManager.deriveFallbackPassphrase(localNodeId, hostNodeId)
-        Log.d("OFFTRACE", "P2P: auto-join triggered host=${MeshFrame.hex(hostNodeId)} via BLE invite-target")
-        connectRequested = true
-        formedAtLeastOnceThisAttempt = false
-        // LEAK (PART 1.3): raw WifiP2pDevice + explicit networkName/passphrase.
-        wifiDirect.connect(device, MeshFrame.hex(hostNodeId), networkName, passphrase) { ok ->
-            runOnUiThread {
-                if (!ok) {
-                    connectRequested = false
-                    explicitJoinAttempted.remove(key)
-                }
-            }
         }
     }
 
@@ -2220,14 +2082,6 @@ class OfflineCallActivity : AppCompatActivity() {
         wifiDirect.onServiceTxtRecordFound = { address, record ->
             val name = record["n"]
             val id = record["id"]
-            val gp = record["gp"]
-            // BUG (GROUP FORMS, NOBODY JOINS) FIX: the GO's actual live group
-            // credentials — see maybeAutoJoinExplicitGroupViaDnsSd's doc for
-            // why DNS-SD needs these (its own "gp"/"id" fields are truncated
-            // shortIds, not full nodeIds, so this channel can't derive
-            // matching credentials independently the way BLE can).
-            val ss = record["ss"]
-            val pw = record["pw"]
             if (name != null || id != null) {
                 runOnUiThread {
                     if (name != null) dnsSdNamesByAddress[address] = name
@@ -2236,24 +2090,8 @@ class OfflineCallActivity : AppCompatActivity() {
                     refreshNearbyOverlayIfVisible()
                 }
             }
-            // OCP CONNECT REBUILD PART 3 / BUG (MAKE THE INVITE ACTUALLY
-            // TRANSMIT) FIX PART 3.3: "gp" is this peer telling us it just
-            // became an explicit GO waiting specifically for US — matched
-            // against our own SHORT NODE ID again (not a P2P deviceAddress:
-            // Android hides this device's own local P2P MAC behind a fixed
-            // placeholder, "P2P: this device address=02:00:00:00:00:00" —
-            // that whole approach was unmatchable by construction). Only
-            // acted on once ss/pw are ALSO present — see
-            // maybeAutoJoinExplicitGroupViaDnsSd's doc for why there's no
-            // derivation fallback to act on before then.
-            if (gp != null && ss != null && pw != null) {
-                runOnUiThread {
-                    val myShortId = MeshFrame.hex(nodeIdBytesToLong(OfflineIdentity.nodeId(applicationContext))).takeLast(6)
-                    if (gp == myShortId) {
-                        maybeAutoJoinExplicitGroupViaDnsSd(address, ss, pw)
-                    }
-                }
-            }
+            // A1.1: a "gp" signal no longer triggers an auto-join — there are no
+            // published credentials to join with (invite needs QR).
         }
         // FIX 2d: the framework clears the service-discovery request (and,
         // on some OEMs, the advertised local service) on some
@@ -2351,14 +2189,14 @@ class OfflineCallActivity : AppCompatActivity() {
         Log.d(
             "OFFTRACE",
             "DNSSD: registerDnsSdLocalService() called id=$shortNodeIdHex name=\"$name\" " +
-                "gp=$waitingForShortId ss=$hostedGroupNetworkName"
+                "gp=$waitingForShortId"
         )
         // LEAK (PART 1.3): DNS-SD service registration — Wi-Fi-Direct-specific
         // discovery mechanism (local-wifi's Part 2 mDNS registration is a
         // different, transport-owned concept, not exposed through MeshTransport).
         wifiDirect.registerLocalService(
             name, shortNodeIdHex, MeshFrame.VERSION.toString(),
-            waitingForShortId, hostedGroupNetworkName, hostedGroupPassphrase
+            waitingForShortId
         )
     }
 
@@ -4331,9 +4169,10 @@ class OfflineCallActivity : AppCompatActivity() {
     // credentials — the compiler enforces it, not a runtime check.
 
     /** 1.1: the ONE button that replaces the old invite-a-specific-peer
-     *  flow — createGroup runs immediately with credentials derived from
-     *  this device's OWN nodeId (see WifiDirectManager.deriveHostNetworkName/
-     *  deriveHostPassphrase). No peer is selected, resolved, or even
+     *  flow — createGroup runs immediately. A1.1: the SSID is derived from
+     *  this device's nodeId (public anyway); the passphrase is a fresh
+     *  random one (WifiDirectManager.generateGroupPassphrase) that only the
+     *  host QR carries. No peer is selected, resolved, or even
      *  visible yet; nothing here calls discovery of any kind. */
     private fun startHosting() {
         // PART "HASSLE-FREE JOIN" item 4: the OLD "Search nearby" button
@@ -4354,7 +4193,7 @@ class OfflineCallActivity : AppCompatActivity() {
         }
         val myNodeId = localNodeId()
         val networkName = WifiDirectManager.deriveHostNetworkName(myNodeId)
-        val passphrase = WifiDirectManager.deriveHostPassphrase(myNodeId)
+        val passphrase = WifiDirectManager.generateGroupPassphrase()
         wifiDirect.host("start-group", networkName, passphrase) { ok ->
             runOnUiThread {
                 if (ok) {
@@ -6508,7 +6347,6 @@ class OfflineCallActivity : AppCompatActivity() {
         connectRequested = false
         peerListView.isEnabled = true
         cancelGroupFormationTimeout()
-        explicitJoinAttempted.clear()
         announcedIncomingP2pInvite.clear()
         pendingInviteTargetNodeId = null
         pendingInviteTargetDevice = null
@@ -6627,26 +6465,9 @@ class OfflineCallActivity : AppCompatActivity() {
                     // on this hardware).
                     Log.d("OFFTRACE", "CAP: group ssid=${group.networkName} band=${group.frequency} clients=${group.clientList.size}")
                     // BUG (GROUP FORMS, NOBODY JOINS) FIX: the framework's own
-                    // WifiP2pGroup is the source of truth for what this group
-                    // ACTUALLY is — stash it and re-publish over DNS-SD so a
-                    // joiner can use the real name/passphrase instead of
-                    // deriving one. registerDnsSdLocalService() reads
-                    // groupWaitingForPeerAddress for "gp" itself, so this
-                    // re-publish carries the SAME gp value as before (still
-                    // set — see the removed stopWaitingForExplicitJoin() call
-                    // above), not a cleared one.
-                    //
-                    // SECURITY: DNS-SD TXT is broadcast UNENCRYPTED — anyone
-                    // in Wi-Fi Direct range can read "pw" off the air, same
-                    // exposure as any other unauthenticated Wi-Fi Direct
-                    // invite. This is a conscious tradeoff: it only exposes
-                    // the WFD-layer group password, not this app's actual
-                    // security, which rests on the Ed25519 HELLO/signing
-                    // layer that runs after this link exists (see
-                    // MeshSigner's class doc) — never on this TXT record
-                    // being secret.
+                    // A1.1: remember the live SSID (UI label only). The passphrase is
+                    // never stashed or published — joiners get it from the host QR.
                     hostedGroupNetworkName = group.networkName
-                    hostedGroupPassphrase = group.passphrase
                     registerDnsSdLocalService()
                     // PART "HASSLE-FREE JOIN" 2.1/2.3: advertise "group
                     // open" over BLE the moment this device is confirmed
@@ -6921,14 +6742,8 @@ class OfflineCallActivity : AppCompatActivity() {
             }
         }
         mediaTransport = transport
-        // BUG (MAKE THE INVITE ACTUALLY TRANSMIT) FIX PART 4.2: this
-        // device's own BLE scan, watching for someone else's invite-target
-        // matching our own short node id — see MeshBleBeacon.setInviteTarget's
-        // doc for the advertising half (only meaningful once THIS device is
-        // itself hosting a createGroup fallback, i.e. has a transport/bleBeacon
-        // of its own — the scanning half here has no such precondition and
-        // is always worth wiring up once a transport exists).
-        transport.bleBeacon.onInviteTargetMatched = { fromNodeId -> maybeAutoJoinExplicitGroupViaBle(fromNodeId) }
+        // A1.1: no invite-target auto-join — it re-derived credentials from the
+        // host nodeId. Joining now needs the host QR ("invite needs QR").
         // Both roles show the remote peer's camera on mediaRemoteView. Surface may
         // already be ready if the SurfaceView layout completed synchronously; if not,
         // the surfaceCreated callback above will call setDisplaySurface once it is.
@@ -8788,7 +8603,6 @@ class OfflineCallActivity : AppCompatActivity() {
         // BUG (GROUP FORMS, NOBODY JOINS) FIX: this device's own hosted-group
         // credentials don't survive past this group's lifetime.
         hostedGroupNetworkName = null
-        hostedGroupPassphrase = null
         nearbyDevices.clear()
         pendingInvites.clear()
         announcedIncoming.clear()
