@@ -949,7 +949,7 @@ class OfflineMediaTransport(
         // DATA/REQUEST are unicast, on-demand, store-and-forward never
         // applies to them (see TYPE_ATTACHMENT_META's class doc for why
         // that's a deliberate bandwidth choice, not an oversight).
-        private const val MAX_STORE_FWD_PAYLOAD_BYTES = 42 + MAX_CHAT_PAYLOAD_BYTES
+        private const val MAX_STORE_FWD_PAYLOAD_BYTES = 42 + MAX_CHAT_PAYLOAD_BYTES + MeshSigner.SIGNATURE_TRAILER_BYTES
         // PHASE 7A STEP 5: matches the display-name validation limit exactly
         // (see OfflineCallActivity's showDisplayNameDialog) — this wire-level
         // truncation is a defensive floor, not the primary enforcement point.
@@ -1546,7 +1546,7 @@ class OfflineMediaTransport(
         // PART A: retries a carried frame that was queued pending an unknown
         // originId pubkey — see MeshSigner.verifyCarried/drainPendingCarried.
         retryCarried = { originId, finalDstId, innerType, inner, carrierId, hopCount ->
-            dispatchCarriedInner(originId, finalDstId, innerType, inner, carrierId, hopCount)
+            dispatchCarriedInner(originId, finalDstId, innerType, inner, carrierId, hopCount, signed = true)
         }
     )
 
@@ -1651,7 +1651,8 @@ class OfflineMediaTransport(
         onSosEntry = { entry -> handleMeshSosEntryForBle(entry) },
         onFindResponse = { entry -> onFindResponse?.invoke(entry) },
         onSosAckUpdate = { seenBy, total -> onSosAckProgress?.invoke(seenBy, total) },
-        onPositionUpdated = { nodeId -> onPositionUpdated?.invoke(nodeId) }
+        onPositionUpdated = { nodeId -> onPositionUpdated?.invoke(nodeId) },
+        signForCarry = { dst, type, payload -> signForCarry(dst, type, payload) }
     )
 
     /** PHASE 6 TRACK C: bound as a method reference (not an inline lambda) from
@@ -1672,8 +1673,8 @@ class OfflineMediaTransport(
         carrier.configure(localNodeId, TYPE_STORE_FWD, TYPE_SOS)
         carrier.sendStoreFwd = { dst, payload -> writeFrame(dst, TYPE_STORE_FWD, payload) }
         carrier.sendAck = { dst, payload -> writeFrame(dst, TYPE_SF_ACK, payload) }
-        carrier.dispatchInner = { originId, finalDstId, innerType, inner, carrierId, hopCount ->
-            dispatchCarriedInner(originId, finalDstId, innerType, inner, carrierId, hopCount)
+        carrier.dispatchInner = { originId, finalDstId, innerType, inner, carrierId, hopCount, signed ->
+            dispatchCarriedInner(originId, finalDstId, innerType, inner, carrierId, hopCount, signed)
         }
         sosTriggers.onFire = { startSos(null) }
         // BUG 1 FIX 5: hardened — "roster currently has 0 other members" alone
@@ -1736,63 +1737,72 @@ class OfflineMediaTransport(
      *  PHASE 5BC is unchanged — see MeshCarrier's class doc. Deliberately calls
      *  [dispatchLocal] directly, NOT [routeFrame] — a carried message's forwarding
      *  onward is MeshCarrier's own peer-by-peer offer, not a TTL broadcast fan-out. */
-    private fun dispatchCarriedInner(originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray, carrierId: Long, hopCount: Int) {
-        // PART A: a carried SOS is the one carried type with real-world
-        // alarm consequences — it must be cryptographically verified against
-        // its claimed originId before it can ever reach dispatchLocal/
-        // handleSosFrame, unlike every other carried type below (which keeps
-        // the exact pre-existing dedupe-then-dispatch behavior). See
-        // MeshSigner.verifyCarried's doc for the full A2-A5 rationale.
-        if (meshSosManager.isSosFindType(innerType)) {
-            when (val result = meshSigner.verifyCarried(originId, finalDstId, innerType, inner, carrierId, hopCount)) {
-                is MeshSigner.CarriedVerifyResult.Accepted -> {
-                    // Re-applies MeshSosManager's own msgSeq-based dedupe to the
-                    // VERIFIED inner payload (trailer already stripped by
-                    // verifyCarried) — same "never re-alarm a device that
-                    // already saw this SOS" guarantee as every other carried
-                    // type below, and the same shape the live path dedupes in
-                    // (see routeFrame — always on the trailer-stripped bytes).
-                    if (meshSosManager.checkAndRecordDuplicate(originId, innerType, result.innerPayload)) {
-                        log("MESH: dropped duplicate carried inner type=$innerType from=${MeshFrame.hex(originId)}")
-                        return
-                    }
-                    val syntheticHeader = MeshFrame.Header(
-                        MeshFrame.VERSION, originId, finalDstId, TTL_UNICAST, innerType, result.innerPayload.size
-                    )
-                    // A3: age comes from the SIGNED wire timestamp, never local
-                    // receipt time or the payload's own embedded unixSeconds —
-                    // see MeshSosManager.handleSosFrame's carriedVerifiedAgeSec doc.
-                    val carriedAgeSec = (System.currentTimeMillis() / 1000L - result.signedTimestampSec).coerceAtLeast(0L)
-                    dispatchLocal(
-                        syntheticHeader, result.innerPayload, isLive = false,
-                        carrierInfo = carrierId to hopCount, carriedAgeSecOverride = carriedAgeSec
-                    )
-                }
-                MeshSigner.CarriedVerifyResult.Reject -> {
-                    log("MESH: dropped carried SOS from=${MeshFrame.hex(originId)} reason=verify_failed")
-                }
-                MeshSigner.CarriedVerifyResult.Queued -> {
-                    log("MESH: carried SOS from=${MeshFrame.hex(originId)} queued pending pubkey")
-                }
+    private fun dispatchCarriedInner(
+        originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray, carrierId: Long, hopCount: Int,
+        signed: Boolean
+    ) {
+        val isSosFamily = meshSosManager.isSosFindType(innerType)
+        when (MeshCarrier.deliveryPlan(signed, isSosFamily)) {
+            MeshCarrier.Companion.DeliveryPlan.DROP -> {
+                logCarriedDrop(originId, innerType, "legacy_unsigned_not_accepted")
+                return
             }
-            return
+            MeshCarrier.Companion.DeliveryPlan.DISPATCH_LEGACY_UNVERIFIED -> {
+                // One-release compatibility with peers still carrying chat/phrase/
+                // attachment META without a signature (see MeshCarrier.
+                // ACCEPT_LEGACY_UNSIGNED_CARRIED). NOT authenticated.
+                if (carriedDropLog.shouldFire(originId)) {
+                    logW("OFFTRACE: CARRY: legacy UNSIGNED carried type=$innerType from=${MeshFrame.hex(originId)} dispatched unverified")
+                }
+                dispatchLocal(
+                    MeshFrame.Header(MeshFrame.VERSION, originId, finalDstId, TTL_UNICAST, innerType, inner.size),
+                    inner, isLive = false, carrierInfo = carrierId to hopCount
+                )
+                return
+            }
+            MeshCarrier.Companion.DeliveryPlan.VERIFY -> Unit
         }
-        if (meshSosManager.isSosFindType(innerType) &&
-            meshSosManager.checkAndRecordDuplicate(originId, innerType, inner)
-        ) {
-            log("MESH: dropped duplicate carried inner type=$innerType from=${MeshFrame.hex(originId)}")
-            return
+        // A1.3: EVERY carried type (4, 20, 35, 41, ...) is verified against its
+        // claimed originId before it can reach dispatchLocal. Failures are
+        // dropped; the log is throttled to once per origin per minute.
+        when (val result = meshSigner.verifyCarried(originId, finalDstId, innerType, inner, carrierId, hopCount)) {
+            is MeshSigner.CarriedVerifyResult.Accepted -> {
+                if (isSosFamily && meshSosManager.checkAndRecordDuplicate(originId, innerType, result.innerPayload)) {
+                    log("MESH: dropped duplicate carried inner type=$innerType from=${MeshFrame.hex(originId)}")
+                    return
+                }
+                val syntheticHeader = MeshFrame.Header(
+                    MeshFrame.VERSION, originId, finalDstId, TTL_UNICAST, innerType, result.innerPayload.size
+                )
+                // A3: for SOS the age comes from the SIGNED wire timestamp, never
+                // local receipt time — see MeshSosManager.handleSosFrame's
+                // carriedVerifiedAgeSec doc. Other types ignore the override.
+                val carriedAgeSec = (System.currentTimeMillis() / 1000L - result.signedTimestampSec).coerceAtLeast(0L)
+                dispatchLocal(
+                    syntheticHeader, result.innerPayload, isLive = false,
+                    carrierInfo = carrierId to hopCount,
+                    carriedAgeSecOverride = if (isSosFamily) carriedAgeSec else null
+                )
+            }
+            MeshSigner.CarriedVerifyResult.Reject -> logCarriedDrop(originId, innerType, "verify_failed")
+            MeshSigner.CarriedVerifyResult.Queued -> {
+                log("MESH: carried type=$innerType from=${MeshFrame.hex(originId)} queued pending pubkey")
+            }
         }
-        val syntheticHeader = MeshFrame.Header(MeshFrame.VERSION, originId, finalDstId, TTL_UNICAST, innerType, inner.size)
-        // BUG 1 FIX 3: isLive=false — this is a store-and-forward REPLAY, not a
-        // frame that just arrived off a real link. See dispatchLocal's isLive
-        // param / MeshSosManager.handleSosFrame's doc for what this changes
-        // (only TYPE_SOS's alarmability; every other type ignores it).
-        // OFFLINE UI STEP 4: carrierId/hopCount passed through so a
-        // PHRASE/CHAT handler can show "carried via X, N hops" — every OTHER
-        // existing handler simply ignores the new parameter (default null),
-        // unchanged behavior.
-        dispatchLocal(syntheticHeader, inner, isLive = false, carrierInfo = carrierId to hopCount)
+    }
+
+    /** A1.3: the ORIGINAL signed wire payload (payload ‖ ts ‖ sig, signed for [dst]/[type]) to store in the
+     *  carry queue — the receiver verifies it with MeshSigner.verifyCarried. */
+    private fun signForCarry(dst: Long, type: Byte, payload: ByteArray): ByteArray =
+        meshSigner.signIfNeeded(dst, type, payload)
+
+    /** A1.3: at most one drop line per origin per minute. */
+    private val carriedDropLog = PerKeyThrottle(60_000L)
+
+    private fun logCarriedDrop(originId: Long, innerType: Byte, reason: String) {
+        if (carriedDropLog.shouldFire(originId)) {
+            log("MESH: dropped carried type=$innerType from=${MeshFrame.hex(originId)} reason=$reason")
+        }
     }
 
     // Camera2 (local send path) — shared by 1:1 and group video, since a device only
@@ -2461,9 +2471,10 @@ class OfflineMediaTransport(
             if (dst == MeshFrame.BROADCAST_ID) {
                 val alreadyPresent = routingTable.roster().map { it.nodeId }.toSet()
                 carrier.put(
-                    MeshCarrier.newMsgId(), localNodeId, MeshFrame.BROADCAST_ID, TYPE_CHAT, bytes,
+                    MeshCarrier.newMsgId(), localNodeId, MeshFrame.BROADCAST_ID, TYPE_CHAT, signForCarry(MeshFrame.BROADCAST_ID, TYPE_CHAT, bytes),
                     expiryMins = 24 * 60,
-                    alreadyDeliveredTo = alreadyPresent
+                    alreadyDeliveredTo = alreadyPresent,
+                    signed = true
                 )
             }
         }
@@ -2501,16 +2512,18 @@ class OfflineMediaTransport(
             if (dst == MeshFrame.BROADCAST_ID) {
                 val alreadyPresent = routingTable.roster().map { it.nodeId }.toSet()
                 carrier.put(
-                    msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_PHRASE, payload,
+                    msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_PHRASE, signForCarry(MeshFrame.BROADCAST_ID, TYPE_PHRASE, payload),
                     expiryMins = 24 * 60,
-                    alreadyDeliveredTo = alreadyPresent
+                    alreadyDeliveredTo = alreadyPresent,
+                    signed = true
                 )
             } else {
                 val alreadyDelivered = if (routingTable.get(dst) != null) setOf(dst) else emptySet()
                 carrier.put(
-                    msgId, localNodeId, dst, TYPE_PHRASE, payload,
+                    msgId, localNodeId, dst, TYPE_PHRASE, signForCarry(dst, TYPE_PHRASE, payload),
                     expiryMins = 24 * 60,
-                    alreadyDeliveredTo = alreadyDelivered
+                    alreadyDeliveredTo = alreadyDelivered,
+                    signed = true
                 )
             }
         }
@@ -2640,9 +2653,10 @@ class OfflineMediaTransport(
             Log.d("OFFTRACE", "ATTACH: send kind=$kind msgId=$msgId bodyBytes=${bodyBytes.size}")
             val alreadyPresent = routingTable.roster().map { it.nodeId }.toSet()
             carrier.put(
-                msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload,
+                msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, signForCarry(MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload),
                 expiryMins = ATTACHMENT_META_CARRY_EXPIRY_MINS,
-                alreadyDeliveredTo = alreadyPresent
+                alreadyDeliveredTo = alreadyPresent,
+                signed = true
             )
         }
         return msgId

@@ -411,4 +411,51 @@ class MeshSignerTest {
             )
         }
     }
+
+    // ── A1.3: every carried type (4, 20, 35, 41) is verified the same way ────
+
+    private val TYPE_CHAT: Byte = 4
+    private val TYPE_PHRASE: Byte = 35
+    private val TYPE_ATTACHMENT_META: Byte = 41
+
+    @Test
+    fun `carried chat, phrase and attachment META with a valid origin signature verify`() {
+        val (priv, pub) = randomKeypair()
+        val originId = 0x5566778899AABBCCL
+        val finalDstId = MeshFrame.BROADCAST_ID
+        val timestampSec = 1_700_000_000L - 3 * 3600L // hours old: no replay window on the carried path
+        for (type in listOf(TYPE_CHAT, TYPE_PHRASE, TYPE_ATTACHMENT_META)) {
+            val payload = buildCarriedPayload(originId, finalDstId, type, timestampSec, "inner-$type".toByteArray(), priv)
+            val split = MeshSigner.splitCarriedTrailer(payload)!!
+            assertTrue("type=$type", MeshSigner.verifyCarriedTrailer(originId, finalDstId, type, split, pub.encoded))
+            assertEquals("inner-$type", String(split.innerPayload))
+        }
+    }
+
+    @Test
+    fun `a tampered carried chat is rejected`() {
+        val (priv, pub) = randomKeypair()
+        val originId = 7L
+        val payload = buildCarriedPayload(originId, MeshFrame.BROADCAST_ID, TYPE_CHAT, 1_700_000_000L, "hello".toByteArray(), priv)
+        payload[1] = (payload[1].toInt() xor 0x20).toByte()
+        val split = MeshSigner.splitCarriedTrailer(payload)!!
+        assertFalse(MeshSigner.verifyCarriedTrailer(originId, MeshFrame.BROADCAST_ID, TYPE_CHAT, split, pub.encoded))
+    }
+
+    @Test
+    fun `a carried chat re-attributed to another origin or re-typed is rejected`() {
+        val (priv, pub) = randomKeypair()
+        val originId = 7L
+        val payload = buildCarriedPayload(originId, MeshFrame.BROADCAST_ID, TYPE_CHAT, 1_700_000_000L, "hello".toByteArray(), priv)
+        val split = MeshSigner.splitCarriedTrailer(payload)!!
+        // a carrier claiming a different originId, a different type, or a different finalDst
+        assertFalse(MeshSigner.verifyCarriedTrailer(8L, MeshFrame.BROADCAST_ID, TYPE_CHAT, split, pub.encoded))
+        assertFalse(MeshSigner.verifyCarriedTrailer(originId, MeshFrame.BROADCAST_ID, TYPE_PHRASE, split, pub.encoded))
+        assertFalse(MeshSigner.verifyCarriedTrailer(originId, 99L, TYPE_CHAT, split, pub.encoded))
+    }
+
+    @Test
+    fun `a carried chat stored without its trailer is rejected`() {
+        assertNull(MeshSigner.splitCarriedTrailer("hello".toByteArray()))
+    }
 }

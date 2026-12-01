@@ -1,6 +1,7 @@
 package com.opencall.relay.offline
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -77,5 +78,81 @@ class MeshCarrierTest {
         val decoded = MeshCarrier.decode(MeshCarrier.encode(q))!!
         assertEquals(255, decoded.hopCount)
         assertEquals(65535, decoded.expiryMins)
+    }
+
+    // ── A1.3: signed-inner format v2 ─────────────────────────────────────────
+
+    @Test
+    fun `signed flag round trips and is carried in the high bit of the innerType byte`() {
+        val q = sampleQueued().copy(signed = true)
+        val bytes = MeshCarrier.encode(q)
+        // msgId(16) + origin(8) + finalDst(8) = offset 32 is the type byte
+        assertEquals((20 or 0x80).toByte(), bytes[32])
+        val d = MeshCarrier.decode(bytes)!!
+        assertTrue(d.signed)
+        assertEquals(20.toByte(), d.innerType)
+    }
+
+    @Test
+    fun `a legacy v1 envelope (flag clear) decodes as unsigned with the same type`() {
+        val q = sampleQueued().copy(signed = false)
+        val bytes = MeshCarrier.encode(q)
+        assertEquals(20.toByte(), bytes[32])
+        val d = MeshCarrier.decode(bytes)!!
+        assertFalse(d.signed)
+        assertEquals(20.toByte(), d.innerType)
+    }
+
+    @Test
+    fun `signed defaults to false so existing callers keep the legacy format`() {
+        assertFalse(sampleQueued().signed)
+    }
+
+    @Test
+    fun `signed inner keeps its 68-byte trailer through encode and decode`() {
+        val inner = ByteArray(10) { it.toByte() } + ByteArray(68) { 0x55 }
+        val d = MeshCarrier.decode(MeshCarrier.encode(sampleQueued(inner).copy(signed = true)))!!
+        assertTrue(inner.contentEquals(d.inner))
+    }
+
+    @Test
+    fun `delivery plan - signed inners of any type are always verified`() {
+        for (sos in listOf(false, true)) {
+            for (legacyOk in listOf(false, true)) {
+                assertEquals(
+                    MeshCarrier.Companion.DeliveryPlan.VERIFY,
+                    MeshCarrier.deliveryPlan(signed = true, isSosFamily = sos, acceptLegacyUnsigned = legacyOk)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `delivery plan - a legacy SOS-family inner is still verified, never dispatched unsigned`() {
+        assertEquals(
+            MeshCarrier.Companion.DeliveryPlan.VERIFY,
+            MeshCarrier.deliveryPlan(signed = false, isSosFamily = true, acceptLegacyUnsigned = true)
+        )
+    }
+
+    @Test
+    fun `delivery plan - legacy non-SOS inner is read for one release then dropped`() {
+        assertEquals(
+            MeshCarrier.Companion.DeliveryPlan.DISPATCH_LEGACY_UNVERIFIED,
+            MeshCarrier.deliveryPlan(signed = false, isSosFamily = false, acceptLegacyUnsigned = true)
+        )
+        assertEquals(
+            MeshCarrier.Companion.DeliveryPlan.DROP,
+            MeshCarrier.deliveryPlan(signed = false, isSosFamily = false, acceptLegacyUnsigned = false)
+        )
+    }
+
+    @Test
+    fun `PerKeyThrottle fires once per key per interval`() {
+        val t = PerKeyThrottle(60_000L)
+        assertTrue(t.shouldFire(1L, nowMs = 1_000L))
+        assertFalse(t.shouldFire(1L, nowMs = 30_000L))
+        assertTrue(t.shouldFire(2L, nowMs = 30_000L))      // independent key
+        assertTrue(t.shouldFire(1L, nowMs = 61_000L))      // interval elapsed
     }
 }

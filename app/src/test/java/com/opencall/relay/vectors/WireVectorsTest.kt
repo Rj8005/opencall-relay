@@ -186,7 +186,7 @@ class WireVectorsTest {
 
     private fun baseCap(type: Int): Int = when (type) {
         4 -> 4096
-        25 -> 42 + 4096
+        25 -> 42 + 4096 + MeshSigner.SIGNATURE_TRAILER_BYTES
         41 -> 16 + 1 + 4 + 2 + 512
         43 -> 16 + 256 * 1024
         2, 40 -> 256 * 1024
@@ -203,7 +203,7 @@ class WireVectorsTest {
     private fun assertCapsMatchSource() {
         val src = File(VectorFiles.dir().parentFile.parentFile, "app/src/main/java/com/opencall/relay/offline/OfflineMediaTransport.kt").readText()
         listOf(
-            "MAX_CHAT_PAYLOAD_BYTES = 4096", "MAX_STORE_FWD_PAYLOAD_BYTES = 42 + MAX_CHAT_PAYLOAD_BYTES",
+            "MAX_CHAT_PAYLOAD_BYTES = 4096", "MAX_STORE_FWD_PAYLOAD_BYTES = 42 + MAX_CHAT_PAYLOAD_BYTES + MeshSigner.SIGNATURE_TRAILER_BYTES",
             "MAX_VIDEO_PAYLOAD_BYTES = 256 * 1024", "MAX_AUDIO_PAYLOAD_BYTES = 4096", "MAX_CONFIG_PAYLOAD_BYTES = 4096",
             "MAX_CONTROL_PAYLOAD_BYTES = 1024", "MAX_ATTACHMENT_DATA_PAYLOAD_BYTES = 16 + MAX_ATTACHMENT_BODY_BYTES",
             "MAX_ATTACHMENT_BODY_BYTES = 256 * 1024", "MAX_ATTACHMENT_META_PAYLOAD_BYTES = 16 + 1 + 4 + 2 + 512",

@@ -183,7 +183,7 @@ the link survives.
 | 2 FRAME | 262144 | 262144 | `MAX_VIDEO_PAYLOAD_BYTES` = 256*1024 |
 | 3 AUDIO | 4096 | 4096 | `MAX_AUDIO_PAYLOAD_BYTES` |
 | 4 CHAT | 4096 | 4164 | `MAX_CHAT_PAYLOAD_BYTES` |
-| 25 STORE_FWD | 4138 | 4206 | `42 + MAX_CHAT_PAYLOAD_BYTES` |
+| 25 STORE_FWD | 4206 | 4274 | `42 + MAX_CHAT_PAYLOAD_BYTES + 68` (v2 signed inner, A1.3) |
 | 37 FRAME_TS | 262152 | 262152 | video + 8 |
 | 38 AUDIO_TS | 4104 | 4104 | audio + 8 |
 | 39 CONFIG_LOW | 4096 | 4096 | config |
@@ -403,7 +403,7 @@ signed by the carrier's own key. Inner payload (`MeshCarrier.encode`):
 42   n    inner        the carried payload
 ```
 
-Total `42 + n`, wire max 4206 including the outer trailer. `decode` returns null if shorter than 42 or if `innerLen`
+Total `42 + n`, wire max 4274 including the outer trailer (A1.3: room for a 68-byte inner trailer). `decode` returns null if shorter than 42 or if `innerLen`
 exceeds what is left.
 
 Behaviour on receipt (`MeshCarrier.handleStoreFwdFrame`): `hopCount > 8` -> dropped. If `finalDstId` is us or
@@ -424,6 +424,18 @@ on, with `hopCount + 1`. Dedupe is by `msgId`, 30 minutes, 512 entries.
 - **All other inner types (CHAT, PHRASE, ATTACHMENT_META, ...)**: the inner is the plain payload with **no trailer
   and no verification**. Only the outer frame's carrier signature is checked. See Q3.
 - The outer STORE_FWD is itself signed with `dst` = the next hop or BROADCAST, like any other signed frame.
+
+### 10.2 Signed inner, format v2 (A1.3)
+
+Bit `0x80` of the on-wire `innerType` byte (offset 32 of the envelope) marks **signed-inner format v2**. The real type is
+`innerType & 0x7F`. In v2 the inner is the **original signed wire payload for every carried type**
+(`payload || timestamp || signature`, signed by the originator for `dst = finalDstId`, `type = innerType & 0x7F`) and the
+receiver verifies it with `verifyCarried` (no replay window, pubkey lookup before the seen-signature record) before
+dispatch. This now includes the originator's own SOS and carried CHAT, PHRASE and ATTACHMENT_META; it supersedes the
+"no verification" bullet above and quirks Q3/Q4 for v2 senders. A bit-clear (v1) inner is still read for one release:
+SOS-family v1 inners are verified as before, other v1 inners are dispatched unverified (`ACCEPT_LEGACY_UNSIGNED_CARRIED`
+in `MeshCarrier`). The STORE_FWD cap grows by the 68-byte inner trailer (`42 + 4096 + 68`). Pre-v2 builds treat a flagged
+type as unknown and ignore it.
 
 Carried types in practice: CHAT (broadcast only), PHRASE, ATTACHMENT_META (24 h expiry), and SOS (expiry
 `SOS_CARRY_EXPIRY_MINS`).

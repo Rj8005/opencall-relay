@@ -184,8 +184,8 @@
     {
       "type": 25,
       "isSigned": true,
-      "basePayloadMax": 4138,
-      "wireMax": 4206
+      "basePayloadMax": 4206,
+      "wireMax": 4274
     },
     {
       "type": 26,
@@ -825,7 +825,7 @@
       },
       "payloadHex": "00112233445566778899aabbccddeeffc945cbf2a5602002ffffffffffffffff0468e7780005a000000b68c3a96c6c6f206d657368",
       "envelopeHex": "03c945cbf2a5602002b4cb4b93c4027ce308190000003500112233445566778899aabbccddeeffc945cbf2a5602002ffffffffffffffff0468e7780005a000000b68c3a96c6c6f206d657368",
-      "wireMaxPayload": 4206,
+      "wireMaxPayload": 4274,
       "signedFrame": {
         "timestamp": 1760000000,
         "signedMaterialHex": "c945cbf2a5602002b4cb4b93c4027ce31968e7780000112233445566778899aabbccddeeffc945cbf2a5602002ffffffffffffffff0468e7780005a000000b68c3a96c6c6f206d657368",
@@ -1670,9 +1670,9 @@
         },
         {
           "type": 25,
-          "wireMax": 4206,
-          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce308190000106f",
-          "payloadLength": 4207,
+          "wireMax": 4274,
+          "headerHex": "03c945cbf2a5602002b4cb4b93c4027ce30819000010b3",
+          "payloadLength": 4275,
           "payloadFillHex": "00"
         },
         {

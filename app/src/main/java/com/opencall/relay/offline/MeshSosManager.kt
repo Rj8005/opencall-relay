@@ -84,7 +84,11 @@ class MeshSosManager(
     /** PHASE 5BC: fired on the main thread whenever a peer's ledger track gets a
      *  fresh TYPE_POSITION or TYPE_SOS entry — the party-status screen's cue to
      *  refresh. */
-    private val onPositionUpdated: (Long) -> Unit = {}
+    private val onPositionUpdated: (Long) -> Unit = {},
+    /** A1.3: signs [payload] for (dst, type) exactly like a live frame — the carry queue must hold the
+     *  ORIGINAL signed wire payload (trailer included) so a receiver can verify it. Null = store the
+     *  payload unsigned (legacy format; never used in production wiring). */
+    private val signForCarry: ((dst: Long, type: Byte, payload: ByteArray) -> ByteArray)? = null
 ) {
     /** Shared shape for both an incoming SOS beacon and an incoming FIND_RESP —
      *  both carry the same [MeshLocation] payload, just addressed differently. */
@@ -303,7 +307,13 @@ class MeshSosManager(
         // BUG 1 FIX 1: expiryMins=SOS_CARRY_EXPIRY_MINS (was 0/never) — see that
         // constant's doc for why an SOS must not be carriable forever.
         val msgId = ourSosMsgId ?: MeshCarrier.newMsgId().also { ourSosMsgId = it }
-        carrier.put(msgId, localNodeId, MeshFrame.BROADCAST_ID, typeSos, payload, expiryMins = SOS_CARRY_EXPIRY_MINS)
+        // A1.3: the phone's OWN SOS is carried as the signed wire payload too (it used to be stored
+        // bare, so every receiver rejected it as "no signature trailer").
+        val carried = signForCarry?.invoke(MeshFrame.BROADCAST_ID, typeSos, payload)
+        carrier.put(
+            msgId, localNodeId, MeshFrame.BROADCAST_ID, typeSos, carried ?: payload,
+            expiryMins = SOS_CARRY_EXPIRY_MINS, signed = carried != null
+        )
     }
 
     /** Called by the owner (OfflineMediaTransport's dispatch) for an incoming
@@ -479,7 +489,9 @@ class MeshSosManager(
             val msgId = sosMsgIdBySender.getOrPut(srcId) { MeshCarrier.newMsgId() }
             // BUG 1 FIX 1: see broadcastSos's identical change — this is the
             // "I heard someone else's SOS, now I'll carry it too" path.
-            carrier.put(msgId, srcId, MeshFrame.BROADCAST_ID, typeSos, payload, expiryMins = SOS_CARRY_EXPIRY_MINS)
+            // A1.3: [payload] is the live frame's original wire payload, trailer attached (see
+            // OfflineMediaTransport.routeFrame) — flag it as signed-inner format v2.
+            carrier.put(msgId, srcId, MeshFrame.BROADCAST_ID, typeSos, payload, expiryMins = SOS_CARRY_EXPIRY_MINS, signed = true)
         } else {
             sosMsgIdBySender.remove(srcId)?.let { carrier.remove(it) }
         }

@@ -29,7 +29,11 @@ import java.util.concurrent.ConcurrentHashMap
  *                      writeFrame); the true originator lives in this field,
  *                      fully decoupled from routing.
  *   finalDstId    8B  nodeId, or MeshFrame.BROADCAST_ID
- *   innerType     1B  the real type being carried (chat, SOS, position...)
+ *   innerType     1B  the real type being carried (chat, SOS, position...) in the low
+ *                      7 bits. A1.3: bit 0x80 = "signed inner" (format v2): the inner is the
+ *                      ORIGINAL signed wire payload (payload ‖ ts(4) ‖ sig(64)), verified on
+ *                      delivery with MeshSigner.verifyCarried. Bit clear = legacy v1 (no
+ *                      trailer for non-SOS; still read for one release, see [DeliveryPlan]).
  *   createdUnix   4B  uint32
  *   expiryMins    2B  uint16, 0 = never expire
  *   hopCount      1B  uint8 — incremented each time a NEW device becomes a
@@ -75,7 +79,9 @@ class MeshCarrier private constructor(context: Context) {
         val expiryMins: Int,
         @Volatile var hopCount: Int,
         val inner: ByteArray,
-        val deliveredTo: MutableSet<Long>
+        val deliveredTo: MutableSet<Long>,
+        /** A1.3: true = [inner] is the original signed wire payload (trailer included). */
+        val signed: Boolean = false
     )
 
     companion object {
@@ -94,6 +100,26 @@ class MeshCarrier private constructor(context: Context) {
         private const val CARRY_DIR_NAME = "carry"
         private const val FLUSH_INTERVAL_MS = 60_000L
         private const val ENVELOPE_HEADER_SIZE = 42
+
+        /** A1.3: high bit of the on-wire innerType byte = signed-inner format v2. Real types are 1..43. */
+        const val SIGNED_INNER_FLAG = 0x80
+
+        /** A1.3: one release of compatibility with peers that still carry chat/phrase/attachment frames
+         *  WITHOUT a signature. While true, a legacy-format (flag clear) non-SOS inner is dispatched
+         *  unverified (logged); flip to false next release to drop it. SOS-family inners are never
+         *  accepted unsigned. */
+        const val ACCEPT_LEGACY_UNSIGNED_CARRIED = true
+
+        enum class DeliveryPlan { VERIFY, DISPATCH_LEGACY_UNVERIFIED, DROP }
+
+        /** Pure: how a delivered carried inner is handled. Signed (v2) always verifies, for EVERY type. A
+         *  legacy SOS-family inner still verifies (old peers did attach a trailer to relayed copies). A
+         *  legacy non-SOS inner is dispatched unverified only while [acceptLegacyUnsigned]. */
+        fun deliveryPlan(signed: Boolean, isSosFamily: Boolean, acceptLegacyUnsigned: Boolean = ACCEPT_LEGACY_UNSIGNED_CARRIED): DeliveryPlan = when {
+            signed || isSosFamily -> DeliveryPlan.VERIFY
+            acceptLegacyUnsigned -> DeliveryPlan.DISPATCH_LEGACY_UNVERIFIED
+            else -> DeliveryPlan.DROP
+        }
 
         @Volatile private var instance: MeshCarrier? = null
 
@@ -123,7 +149,7 @@ class MeshCarrier private constructor(context: Context) {
             buf.put(uuidToBytes(UUID.fromString(q.msgId)))
             buf.putLong(q.originId)
             buf.putLong(q.finalDstId)
-            buf.put(q.innerType)
+            buf.put(if (q.signed) (q.innerType.toInt() or SIGNED_INNER_FLAG).toByte() else q.innerType)
             buf.putInt((q.createdUnix and 0xFFFFFFFFL).toInt())
             buf.putShort((q.expiryMins and 0xFFFF).toShort())
             buf.put((q.hopCount and 0xFF).toByte())
@@ -140,7 +166,8 @@ class MeshCarrier private constructor(context: Context) {
             val createdUnix: Long,
             val expiryMins: Int,
             val hopCount: Int,
-            val inner: ByteArray
+            val inner: ByteArray,
+            val signed: Boolean = false
         )
 
         /** Never throws — truncated/malformed input returns null. */
@@ -153,7 +180,9 @@ class MeshCarrier private constructor(context: Context) {
                 val msgId = bytesToUuid(msgIdBytes).toString()
                 val originId = buf.long
                 val finalDstId = buf.long
-                val innerType = buf.get()
+                val rawType = buf.get().toInt() and 0xFF
+                val signed = (rawType and SIGNED_INNER_FLAG) != 0
+                val innerType = (rawType and SIGNED_INNER_FLAG.inv()).toByte()
                 val createdUnix = buf.int.toLong() and 0xFFFFFFFFL
                 val expiryMins = buf.short.toInt() and 0xFFFF
                 val hopCount = buf.get().toInt() and 0xFF
@@ -161,7 +190,7 @@ class MeshCarrier private constructor(context: Context) {
                 if (buf.remaining() < innerLen) return null
                 val inner = ByteArray(innerLen)
                 buf.get(inner)
-                Envelope(msgId, originId, finalDstId, innerType, createdUnix, expiryMins, hopCount, inner)
+                Envelope(msgId, originId, finalDstId, innerType, createdUnix, expiryMins, hopCount, inner, signed)
             } catch (_: Exception) {
                 null
             }
@@ -225,7 +254,7 @@ class MeshCarrier private constructor(context: Context) {
      *  true sender) and [hopCount] (already on the wire, see class doc) —
      *  both real, already-known-at-this-point values, not new data, just
      *  finally threaded to whoever wants to show "carried via X, N hops". */
-    var dispatchInner: ((originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray, carrierId: Long, hopCount: Int) -> Unit)? = null
+    var dispatchInner: ((originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray, carrierId: Long, hopCount: Int, signed: Boolean) -> Unit)? = null
 
     init {
         ioHandler.post { loadAllFromDisk() }
@@ -272,7 +301,8 @@ class MeshCarrier private constructor(context: Context) {
         inner: ByteArray,
         expiryMins: Int,
         alreadyDeliveredTo: Set<Long> = emptySet(),
-        hopCountOverride: Int? = null
+        hopCountOverride: Int? = null,
+        signed: Boolean = false
     ) {
         val existing = queue[msgId]
         val q = Queued(
@@ -284,7 +314,8 @@ class MeshCarrier private constructor(context: Context) {
             expiryMins = expiryMins,
             hopCount = hopCountOverride ?: existing?.hopCount ?: 0,
             inner = inner,
-            deliveredTo = (existing?.deliveredTo?.toMutableSet() ?: mutableSetOf()).apply { addAll(alreadyDeliveredTo) }
+            deliveredTo = (existing?.deliveredTo?.toMutableSet() ?: mutableSetOf()).apply { addAll(alreadyDeliveredTo) },
+            signed = signed
         )
         queue[msgId] = q
         dirtyMsgIds.add(msgId)
@@ -405,7 +436,7 @@ class MeshCarrier private constructor(context: Context) {
             // header.srcId here is whoever physically handed us this STORE_FWD
             // frame — the carrier, not the true originator (env.originId) —
             // see class doc's ENVELOPE note.
-            dispatchInner?.invoke(env.originId, env.finalDstId, env.innerType, env.inner, header.srcId, env.hopCount)
+            dispatchInner?.invoke(env.originId, env.finalDstId, env.innerType, env.inner, header.srcId, env.hopCount, env.signed)
             sendAck?.invoke(header.srcId, ackPayload(env.msgId))
         }
         if (env.finalDstId == MeshFrame.BROADCAST_ID) {
@@ -415,7 +446,8 @@ class MeshCarrier private constructor(context: Context) {
             put(
                 env.msgId, env.originId, env.finalDstId, env.innerType, env.inner, env.expiryMins,
                 alreadyDeliveredTo = setOf(header.srcId),
-                hopCountOverride = env.hopCount + 1
+                hopCountOverride = env.hopCount + 1,
+                signed = env.signed
             )
         }
     }
@@ -472,6 +504,7 @@ class MeshCarrier private constructor(context: Context) {
             put("originId", q.originId)
             put("finalDstId", q.finalDstId)
             put("innerType", q.innerType.toInt())
+            put("signed", q.signed)
             put("createdUnix", q.createdUnix)
             put("expiryMins", q.expiryMins)
             put("hopCount", q.hopCount)
@@ -518,7 +551,8 @@ class MeshCarrier private constructor(context: Context) {
                     expiryMins = o.getInt("expiryMins"),
                     hopCount = o.getInt("hopCount"),
                     inner = android.util.Base64.decode(o.getString("inner"), android.util.Base64.NO_WRAP),
-                    deliveredTo = delivered
+                    deliveredTo = delivered,
+                    signed = o.optBoolean("signed", false)
                 )
                 queue[msgId] = q
                 loaded++
