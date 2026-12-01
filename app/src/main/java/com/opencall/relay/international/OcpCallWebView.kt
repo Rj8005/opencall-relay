@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.Uri
 import android.net.http.SslError
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
@@ -18,7 +17,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.opencall.relay.account.AccountStore
 
 /**
  * PART 1.1: hosts https://opencall.space/ directly — native app chrome
@@ -51,6 +49,9 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
 
     companion object {
         const val HOME_URL = "https://opencall.space/"
+
+        /** Pure: the URL Tab 1 loads. No query string, so no name or phone number ever leaves the device in it. */
+        fun loadUrl(): String = HOME_URL
     }
 
     // PART 2B: set by [resolveLoadUrl] on every (re)load — whether the URL
@@ -170,26 +171,14 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
         return webView
     }
 
-    /** PART 2B.2: [HOME_URL] plus a native, load-time-only app-mode marker —
-     *  `?app=1&name=...&number=...` built fresh from [AccountStore] on every
-     *  call. This is a one-shot query string built before the page loads,
-     *  nothing runs after — not a [android.webkit.JavascriptInterface]
-     *  bridge. The PWA's own JS (index.html's `initFlow()`) reads it once,
-     *  registers straight into the dialer with these values, and never
-     *  shows its own name/number form. Falls back to plain [HOME_URL]
-     *  (ordinary browser mode, registration form included) if there's no
-     *  verified SIM number to pass yet — shouldn't happen in practice since
-     *  Tab 1 is only reachable after setup completes, but this must never
-     *  crash or blank the tab if it somehow does. */
+    /** A1.5: the load URL is always the plain [HOME_URL] — no personal data in the query string. The
+     *  `?app=1&name=...&number=...` app-mode URL is gone with the SIM number (it was only ever built when a
+     *  number was on file, which nothing sets any more). Without a number the page's auto-advance can't run, and
+     *  hiding the page's own registration form would leave a blank screen, so app mode is off: the PWA shows its
+     *  ordinary browser-mode registration form. */
     private fun resolveLoadUrl(): String {
-        val account = AccountStore.get(activity)
-        val number = account.simNumber
-        appModeActive = number != null
-        return if (number != null) {
-            "$HOME_URL?app=1&name=${Uri.encode(account.displayName)}&number=${Uri.encode(number)}"
-        } else {
-            HOME_URL
-        }
+        appModeActive = false
+        return loadUrl()
     }
 
     /** PART 2B-FIX: this is now the ONLY suppression in play — opencall.space

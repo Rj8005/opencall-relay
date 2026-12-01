@@ -183,40 +183,9 @@ class RelaySettingsFragment : BottomSheetDialogFragment() {
                 view.postDelayed({ if (isAdded) refresh() }, 4_000)
 
             } else {
-                val url       = etUrl.text.toString().trim()
-                val area      = etArea.text.toString().trim()
-                val ctry      = etCountry.text.toString().trim()
-                val relayMode = when (rgRelayMode?.checkedRadioButtonId) {
-                    R.id.rb_calls_only -> "call"
-                    R.id.rb_sms_only   -> "sms"
-                    else               -> "both"
-                }
-
-                if (url.isEmpty()) {
-                    showToast("Enter a server URL")
-                    return@setOnClickListener
-                }
-
-                prefs.edit()
-                    .putString("server_url", url)
-                    .putString("area_code",  area)
-                    .putString("country",    ctry)
-                    .putString("relay_mode", relayMode)
-                    .apply()
-
-                val i = Intent(ctx, RelayService::class.java).apply {
-                    action = RelayService.ACTION_START
-                    putExtra(RelayService.EXTRA_SERVER_URL,  url)
-                    putExtra(RelayService.EXTRA_AREA_CODE,   area)
-                    putExtra(RelayService.EXTRA_COUNTRY,     ctry)
-                    putExtra(RelayService.EXTRA_RELAY_MODE,  relayMode)
-                }
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O)
-                    ctx.startForegroundService(i)
-                else
-                    ctx.startService(i)
-
-                view.postDelayed({ if (isAdded) refresh() }, 600)
+                // A1.5: the legacy SIM relay is not started from anywhere any more (its classes
+                // stay until Batch 2 deletes them).
+                showToast("The call bridge has been retired")
             }
         }
 

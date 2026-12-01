@@ -103,8 +103,6 @@ class MainActivity : AppCompatActivity() {
 
     private val REQUIRED_PERMISSIONS = arrayOf(
         android.Manifest.permission.READ_PHONE_STATE,
-        android.Manifest.permission.SEND_SMS,
-        android.Manifest.permission.RECEIVE_SMS,
         android.Manifest.permission.CALL_PHONE,
         android.Manifest.permission.RECORD_AUDIO,
     )
@@ -344,51 +342,6 @@ class MainActivity : AppCompatActivity() {
         return n
     }
 
-    private var pendingRelayStart: Pair<String, String>? = null
-
-    // PART 4.3: this app's own permission-result callback for the CALL_PHONE/
-    // RECORD_AUDIO pair below (requestCode 1001 is also still used by
-    // onRequestPermissionsResult's generic toast, unchanged).
-    private fun startRelayService(serverUrl: String, e164: String) {
-        val hasCall  = checkSelfPermission(Manifest.permission.CALL_PHONE) ==
-            PackageManager.PERMISSION_GRANTED
-        val hasAudio = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-
-        if (!hasCall || !hasAudio) {
-            pendingRelayStart = serverUrl to e164
-            // PART 4.3: a rationale FIRST, in this app's own dialog — the
-            // system permission dialog(s) only appear after the user taps
-            // "Continue" here, never as a surprise on launch or mid-flow.
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Call and microphone access")
-                .setMessage(
-                    "OpenCall needs to place calls and use the microphone " +
-                    "to bridge a call for you. You'll be asked to grant both next."
-                )
-                .setPositiveButton("Continue") { _, _ ->
-                    ActivityCompat.requestPermissions(
-                        this, arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.RECORD_AUDIO), 1001
-                    )
-                }
-                .setNegativeButton("Not now", null)
-                .show()
-            return
-        }
-
-        val prefs  = getSharedPreferences("opencall", MODE_PRIVATE)
-        val intent = Intent(this, RelayService::class.java).apply {
-            action = RelayService.ACTION_START
-            putExtra(RelayService.EXTRA_SERVER_URL, serverUrl)
-            putExtra(RelayService.EXTRA_AREA_CODE,  prefs.getString("area_code", "+91"))
-            putExtra(RelayService.EXTRA_COUNTRY,    detectCountry(e164))
-            putExtra(RelayService.EXTRA_RELAY_MODE, prefs.getString("relay_mode", "both"))
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            startForegroundService(intent)
-        else
-            startService(intent)
-    }
 
     private fun stopRelayService() {
         startService(Intent(this, RelayService::class.java).apply {
@@ -420,11 +373,7 @@ class MainActivity : AppCompatActivity() {
                 "\u2705 All permissions granted \u2014 call bridge ready",
                 Toast.LENGTH_SHORT
             ).show()
-            // PART 4.3: resumes exactly where the user left off.
-            pendingRelayStart?.let { (serverUrl, e164) -> startRelayService(serverUrl, e164) }
-            pendingRelayStart = null
         } else {
-            pendingRelayStart = null
             Toast.makeText(
                 this,
                 "\u26a0\ufe0f Denied: ${denied.joinToString { it.substringAfterLast('.') }}" +
@@ -489,12 +438,9 @@ class MainActivity : AppCompatActivity() {
     private fun handleRelaySms(callId: String, targetNumber: String, joinURL: String) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS)
                 != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(
-                this, arrayOf(Manifest.permission.SEND_SMS), 102
-            )
-            Toast.makeText(
-                this, "SMS permission required to bridge messages", Toast.LENGTH_LONG
-            ).show()
+            // A1.5: no runtime SMS permission request any more (SEND_SMS is not declared in the
+            // manifest and the legacy SMS relay is retired) — just give up.
+            android.util.Log.w("MainActivity", "relay SMS dropped: SEND_SMS not granted")
             return
         }
 

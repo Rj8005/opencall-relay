@@ -1,10 +1,6 @@
 package com.opencall.relay.dialer.identity
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.telephony.TelephonyManager
-import androidx.core.content.ContextCompat
 import com.opencall.relay.account.AccountStore
 import com.opencall.relay.offline.OfflineIdentity
 
@@ -51,50 +47,8 @@ object DialerIdentity {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /** PART 5.1: reads the device's own number where the platform allows it.
-     *  [TelephonyManager.getLine1Number] is well documented as unreliable —
-     *  many carriers (especially prepaid, and most non-US carriers) never
-     *  populate it at all, and even when populated the platform gives NO
-     *  guarantee it is correct or current (it is whatever the SIM/carrier
-     *  happens to report, not a cryptographically verified fact). For that
-     *  reason a value read from here is ALWAYS stored with
-     *  [OwnNumber.verified] = false, regardless of whether the read itself
-     *  "succeeded" — there is no code path in this object that marks a
-     *  platform-read number verified.
-     *
-     *  Requires READ_PHONE_STATE (or READ_PHONE_NUMBERS/READ_SMS on some
-     *  API levels/OEMs — READ_PHONE_STATE alone is what this app requests,
-     *  see Part 1.3) to even attempt the read; returns null (not a thrown
-     *  exception) for every absence case: permission not granted, API
-     *  throwing SecurityException anyway (some OEMs), or the platform
-     *  simply having no number to report — all three are the SAME
-     *  "we don't know" outcome to every caller of this function. */
-    fun readOwnMsisdn(context: Context): String? {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return null
-        }
-        val tm = ContextCompat.getSystemService(context, TelephonyManager::class.java) ?: return null
-        return try {
-            @Suppress("DEPRECATION") // getLine1Number has no non-deprecated replacement as of API 34
-            tm.line1Number?.trim()?.takeIf { it.isNotBlank() }
-        } catch (e: SecurityException) {
-            null
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /** Refreshes the stored attribute from the platform, if the platform
-     *  has anything to say — a null [readOwnMsisdn] result NEVER clears an
-     *  already-stored number (platform absence is not evidence the
-     *  previously-stored number, especially a user-entered one, is wrong)
-     *  — it just leaves storage untouched. */
-    fun refreshFromPlatform(context: Context) {
-        val msisdn = readOwnMsisdn(context) ?: return
-        store(context, msisdn, verified = false, source = Source.PLATFORM_READ)
-    }
+    // A1.5: readOwnMsisdn()/refreshFromPlatform() (TelephonyManager.getLine1Number) are removed — this app
+    // no longer reads the SIM's phone number at all. See clearStoredOwnNumber for the upgrade wipe.
 
     /** Explicit user entry — still stored as [verified]=true only when the
      *  caller has actually confirmed it with the user (e.g. a "yes, this is
@@ -121,5 +75,14 @@ object DialerIdentity {
     fun clearStoredOwnNumber(context: Context) {
         AccountStore.clearSimNumber(context)
         prefs(context).edit().remove(KEY_SOURCE).apply()
+    }
+
+    /** A1.5: one-shot upgrade wipe, run at every process start (idempotent and cheap) — deletes any personal
+     *  phone number an earlier build stored: the AccountStore SIM number, its provenance, and the legacy
+     *  relay's raw `user_number` pref. Nothing in this build writes either again. */
+    fun wipeLegacyPersonalNumbers(context: Context) {
+        clearStoredOwnNumber(context)
+        context.applicationContext.getSharedPreferences("opencall", Context.MODE_PRIVATE)
+            .edit().remove("user_number").apply()
     }
 }
