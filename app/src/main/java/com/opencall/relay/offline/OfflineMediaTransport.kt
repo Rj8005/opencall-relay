@@ -3418,6 +3418,15 @@ class OfflineMediaTransport(
         releaseDecoder()
         releaseAllGroupDecoders()
         releaseAllGroupAudioDecoders()
+        // A1.6: per-call state for EVERY peer, not only those that happened to have a live decoder
+        // (releaseGroupDecoder only runs for groupDecoders keys). A peer whose csd arrived but whose decoder
+        // never configured kept its stale pending csd / ready flag / degraded mark into the NEXT call.
+        groupPendingCsd.clear()
+        groupDecoderReady.clear()
+        groupDecoderBroken.clear()
+        stopGroupPeerRetries()
+        groupPeerDegraded.clear()
+        groupPeerHealth.clear()
         groupOpusOutputSampleRate = AUDIO_SAMPLE_RATE
         groupOpusOutputChannelCount = OPUS_CHANNEL_COUNT
         groupTileSurfaces.clear()
@@ -7274,6 +7283,13 @@ class OfflineMediaTransport(
             logW("OFFTRACE: MEDIA: no tile surface yet for ${MeshFrame.hex(srcId)} — dropping csd")
             return
         }
+        // A1.6: a Surface that is not valid (yet, or any more) makes configure() throw and used to leak the
+        // freshly created codec. Skip instead: the csd stays in groupPendingCsd and setGroupTileSurface
+        // (called from the tile's surfaceCreated) retries the configure once a valid Surface exists.
+        if (!surface.isValid) {
+            logW("OFFTRACE: MEDIA: tile surface for ${MeshFrame.hex(srcId)} not valid yet — configure deferred to surfaceCreated")
+            return
+        }
         // B1: holds the per-srcId lock for the codec create/configure/start
         // work only — [configured] tracks success so the keyframe request (a
         // socket write) can be issued AFTER the lock is released, never under it.
@@ -7283,9 +7299,13 @@ class OfflineMediaTransport(
                 val fmt = MediaFormat.createVideoFormat("video/avc", WIDTH, HEIGHT).apply {
                     setByteBuffer("csd-0", ByteBuffer.wrap(csd))
                 }
-                val dec = MediaCodec.createDecoderByType("video/avc")
-                dec.configure(fmt, surface, null, 0)
-                dec.start()
+                // A1.6: if configure()/start() throws, the codec is released here (a leaked hardware decoder
+                // is what made the second video call fail), then the exception reaches the catch below.
+                val dec = CodecSetup.createAndSetup(
+                    create = { MediaCodec.createDecoderByType("video/avc") },
+                    setup = { it.configure(fmt, surface, null, 0); it.start() },
+                    release = { it.release() }
+                )
                 groupDecoders[srcId] = dec
                 // FIX 3: a freshly (re)configured decoder is healthy again.
                 groupDecoderBroken.remove(srcId)
