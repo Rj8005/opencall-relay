@@ -105,10 +105,10 @@ class MeshCarrier private constructor(context: Context) {
         const val SIGNED_INNER_FLAG = 0x80
 
         /** A1.3: one release of compatibility with peers that still carry chat/phrase/attachment frames
-         *  WITHOUT a signature. While true, a legacy-format (flag clear) non-SOS inner is dispatched
-         *  unverified (logged); flip to false next release to drop it. SOS-family inners are never
+         *  WITHOUT a signature. A1.8: false = a legacy-format (flag clear) non-SOS inner is dropped;
+         *  true would dispatch it unverified (logged). SOS-family inners are never
          *  accepted unsigned. */
-        const val ACCEPT_LEGACY_UNSIGNED_CARRIED = true
+        const val ACCEPT_LEGACY_UNSIGNED_CARRIED = false // A1.8: legacy v1 non-SOS carried frames are dropped
 
         enum class DeliveryPlan { VERIFY, DISPATCH_LEGACY_UNVERIFIED, DROP }
 

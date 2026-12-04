@@ -155,4 +155,16 @@ class MeshCarrierTest {
         assertTrue(t.shouldFire(2L, nowMs = 30_000L))      // independent key
         assertTrue(t.shouldFire(1L, nowMs = 61_000L))      // interval elapsed
     }
+
+    @Test
+    fun `A1_8 legacy unsigned carried non-SOS frames are dropped by default`() {
+        assertFalse(MeshCarrier.ACCEPT_LEGACY_UNSIGNED_CARRIED)
+        assertEquals(
+            MeshCarrier.Companion.DeliveryPlan.DROP,
+            MeshCarrier.deliveryPlan(signed = false, isSosFamily = false)
+        )
+        // signed frames and legacy SOS (verified) are unaffected
+        assertEquals(MeshCarrier.Companion.DeliveryPlan.VERIFY, MeshCarrier.deliveryPlan(signed = true, isSosFamily = false))
+        assertEquals(MeshCarrier.Companion.DeliveryPlan.VERIFY, MeshCarrier.deliveryPlan(signed = false, isSosFamily = true))
+    }
 }

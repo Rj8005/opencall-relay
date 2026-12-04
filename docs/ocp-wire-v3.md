@@ -432,9 +432,9 @@ Bit `0x80` of the on-wire `innerType` byte (offset 32 of the envelope) marks **s
 (`payload || timestamp || signature`, signed by the originator for `dst = finalDstId`, `type = innerType & 0x7F`) and the
 receiver verifies it with `verifyCarried` (no replay window, pubkey lookup before the seen-signature record) before
 dispatch. This now includes the originator's own SOS and carried CHAT, PHRASE and ATTACHMENT_META; it supersedes the
-"no verification" bullet above and quirks Q3/Q4 for v2 senders. A bit-clear (v1) inner is still read for one release:
-SOS-family v1 inners are verified as before, other v1 inners are dispatched unverified (`ACCEPT_LEGACY_UNSIGNED_CARRIED`
-in `MeshCarrier`). The STORE_FWD cap grows by the 68-byte inner trailer (`42 + 4096 + 68`). Pre-v2 builds treat a flagged
+"no verification" bullet above and quirks Q3/Q4 for v2 senders. A bit-clear (v1) inner is no longer accepted (A1.8):
+SOS-family v1 inners are still verified as before; other v1 inners are dropped and logged once per origin per minute (`ACCEPT_LEGACY_UNSIGNED_CARRIED = false`
+in `MeshCarrier`).  The STORE_FWD cap grows by the 68-byte inner trailer (`42 + 4096 + 68`). Pre-v2 builds treat a flagged
 type as unknown and ignore it.
 
 Carried types in practice: CHAT (broadcast only), PHRASE, ATTACHMENT_META (24 h expiry), and SOS (expiry
