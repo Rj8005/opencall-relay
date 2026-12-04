@@ -83,7 +83,7 @@ class MeshSigner(
          *  this is what dispatchLocal should see. Forwarding must use the
          *  ORIGINAL untouched payload (with trailer intact), never this one —
          *  see OfflineMediaTransport.routeFrame's wiring. */
-        data class Accepted(val innerPayload: ByteArray) : VerifyResult()
+        data class Accepted(val innerPayload: ByteArray, val timestampSec: Long? = null) : VerifyResult()
         object Reject : VerifyResult()
         /** Pubkey for this srcId isn't known yet — the frame has been queued
          *  and will be retried via [retryFrame] if the pubkey resolves in time.
@@ -376,7 +376,7 @@ class MeshSigner(
         return when (admit) {
             SeenSignatureCache.Admit.ACCEPTED -> {
                 logVerifyOk(header)
-                VerifyResult.Accepted(inner)
+                VerifyResult.Accepted(inner, timestamp)
             }
             SeenSignatureCache.Admit.REPLAY -> {
                 Log.d("OFFTRACE", "SIG: replay rejected type=${header.type} from=${MeshFrame.hex(header.srcId)} skew=${skew}s")

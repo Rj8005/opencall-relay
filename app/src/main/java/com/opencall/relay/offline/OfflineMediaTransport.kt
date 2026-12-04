@@ -1781,7 +1781,8 @@ class OfflineMediaTransport(
                 dispatchLocal(
                     syntheticHeader, result.innerPayload, isLive = false,
                     carrierInfo = carrierId to hopCount,
-                    carriedAgeSecOverride = if (isSosFamily) carriedAgeSec else null
+                    carriedAgeSecOverride = if (isSosFamily) carriedAgeSec else null,
+                    signedTsSec = result.signedTimestampSec
                 )
             }
             MeshSigner.CarriedVerifyResult.Reject -> logCarriedDrop(originId, innerType, "verify_failed")
@@ -1798,6 +1799,9 @@ class OfflineMediaTransport(
 
     /** A1.3: at most one drop line per origin per minute. */
     private val carriedDropLog = PerKeyThrottle(60_000L)
+
+    /** A1.9: live + carried copies of chat / phrase / attachment META are delivered once (30 min keys). */
+    private val messageDedupe = MessageDedupe()
 
     private fun logCarriedDrop(originId: Long, innerType: Byte, reason: String) {
         if (carriedDropLog.shouldFire(originId)) {
@@ -2460,7 +2464,8 @@ class OfflineMediaTransport(
         }
         val handler = chatHandler ?: return false
         return handler.post {
-            writeFrame(dst, TYPE_CHAT, bytes)
+            val signedChat = if (dst == MeshFrame.BROADCAST_ID) signForCarry(dst, TYPE_CHAT, bytes) else null
+            if (signedChat != null) writeRawFrame(localNodeId, dst, TYPE_CHAT, bytes, preSigned = signedChat) else writeFrame(dst, TYPE_CHAT, bytes)
             log("MEDIA: chat sent len=${bytes.size} dst=${if (dst == MeshFrame.BROADCAST_ID) "broadcast" else MeshFrame.hex(dst)}")
             // PHASE 6 TRACK A5: group chat also rides the generalized carrier, so
             // a member who's currently out of range gets it when they return —
@@ -2471,7 +2476,7 @@ class OfflineMediaTransport(
             if (dst == MeshFrame.BROADCAST_ID) {
                 val alreadyPresent = routingTable.roster().map { it.nodeId }.toSet()
                 carrier.put(
-                    MeshCarrier.newMsgId(), localNodeId, MeshFrame.BROADCAST_ID, TYPE_CHAT, signForCarry(MeshFrame.BROADCAST_ID, TYPE_CHAT, bytes),
+                    MeshCarrier.newMsgId(), localNodeId, MeshFrame.BROADCAST_ID, TYPE_CHAT, signedChat!!,
                     expiryMins = 24 * 60,
                     alreadyDeliveredTo = alreadyPresent,
                     signed = true
@@ -2507,12 +2512,13 @@ class OfflineMediaTransport(
         val msgId = MeshCarrier.newMsgId()
         val dst = targetNodeId ?: MeshFrame.BROADCAST_ID
         handler.post {
-            writeFrame(dst, TYPE_PHRASE, payload)
+            val signedPhrase = signForCarry(dst, TYPE_PHRASE, payload)
+            writeRawFrame(localNodeId, dst, TYPE_PHRASE, payload, preSigned = signedPhrase)
             Log.d("OFFTRACE", "PHRASE: send code=${phrase.code} seq=$seq")
             if (dst == MeshFrame.BROADCAST_ID) {
                 val alreadyPresent = routingTable.roster().map { it.nodeId }.toSet()
                 carrier.put(
-                    msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_PHRASE, signForCarry(MeshFrame.BROADCAST_ID, TYPE_PHRASE, payload),
+                    msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_PHRASE, signedPhrase,
                     expiryMins = 24 * 60,
                     alreadyDeliveredTo = alreadyPresent,
                     signed = true
@@ -2520,7 +2526,7 @@ class OfflineMediaTransport(
             } else {
                 val alreadyDelivered = if (routingTable.get(dst) != null) setOf(dst) else emptySet()
                 carrier.put(
-                    msgId, localNodeId, dst, TYPE_PHRASE, signForCarry(dst, TYPE_PHRASE, payload),
+                    msgId, localNodeId, dst, TYPE_PHRASE, signedPhrase,
                     expiryMins = 24 * 60,
                     alreadyDeliveredTo = alreadyDelivered,
                     signed = true
@@ -2649,11 +2655,12 @@ class OfflineMediaTransport(
             }
         }
         handler.post {
-            writeFrame(MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload)
+            val signedMeta = signForCarry(MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload)
+            writeRawFrame(localNodeId, MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload, preSigned = signedMeta)
             Log.d("OFFTRACE", "ATTACH: send kind=$kind msgId=$msgId bodyBytes=${bodyBytes.size}")
             val alreadyPresent = routingTable.roster().map { it.nodeId }.toSet()
             carrier.put(
-                msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, signForCarry(MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload),
+                msgId, localNodeId, MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, signedMeta,
                 expiryMins = ATTACHMENT_META_CARRY_EXPIRY_MINS,
                 alreadyDeliveredTo = alreadyPresent,
                 signed = true
@@ -3814,7 +3821,7 @@ class OfflineMediaTransport(
      *  ORIGINAL sender's nodeId so the replay target's own dedupe cache (keyed on
      *  srcId+type+msgSeq) correctly recognizes a frame it has already seen via a
      *  different path and never re-alarms for it. */
-    private fun writeRawFrame(srcId: Long, dst: Long, type: Byte, data: ByteArray) {
+    private fun writeRawFrame(srcId: Long, dst: Long, type: Byte, data: ByteArray, preSigned: ByteArray? = null) {
         if (!alive.get()) return
         val ttl = if (dst == MeshFrame.BROADCAST_ID) TTL_BROADCAST else TTL_UNICAST
         // PHASE 7A: sign for a control type — see MeshSigner.signIfNeeded (a
@@ -3824,7 +3831,9 @@ class OfflineMediaTransport(
         // migration removed the one path that used to pass someone else's id
         // here, in favour of MeshCarrier's envelope-level originId field), so
         // this is never asked to forge a signature for another device's id.
-        val signedData = meshSigner.signIfNeeded(dst, type, data)
+        // A1.9: [preSigned] = the exact signed bytes the caller also stores in the carry queue, so the live and
+        // carried copies share one timestamp+signature (and therefore one dedupe key).
+        val signedData = preSigned ?: meshSigner.signIfNeeded(dst, type, data)
         // OCP PHASE 3.1/3.2: this device's OWN media origination — capture
         // the timestamp exactly here, as close to "just produced" as this
         // pipeline gets (mic-read/encode -> writeFrame with nothing queued
@@ -4881,8 +4890,9 @@ class OfflineMediaTransport(
         // still attached, for signed types) is what forwarding uses below —
         // forwarding must relay the ORIGINAL sender's signature byte-for-byte,
         // never re-sign under this device's own key.
+        var signedTsSec: Long? = null
         val innerPayload = when (val result = meshSigner.verifyIncoming(header, payload, fromLink)) {
-            is MeshSigner.VerifyResult.Accepted -> result.innerPayload
+            is MeshSigner.VerifyResult.Accepted -> { signedTsSec = result.timestampSec; result.innerPayload }
             MeshSigner.VerifyResult.Reject -> return
             MeshSigner.VerifyResult.Queued -> return
         }
@@ -4964,11 +4974,11 @@ class OfflineMediaTransport(
         when {
             rHeader.dstId == localNodeId -> {
                 logIfRelayed(rHeader, fromLink)
-                dispatchLocal(rHeader, rPayload)
+                dispatchLocal(rHeader, rPayload, signedTsSec = signedTsSec)
             }
             rHeader.dstId == MeshFrame.BROADCAST_ID -> {
                 logIfRelayed(rHeader, fromLink)
-                dispatchLocal(rHeader, rPayload)
+                dispatchLocal(rHeader, rPayload, signedTsSec = signedTsSec)
                 // PHASE 8 STEP 3: TYPE_AUDIO stops being relayed raw once
                 // GO-mixing has taken over for this call — tickGoMix's own
                 // unicast distribution replaces it entirely. Every other
@@ -5331,8 +5341,17 @@ class OfflineMediaTransport(
         // branch — the signed wire timestamp's age, threaded through to
         // MeshSosManager.handleSosFrame's carriedVerifiedAgeSec. Every other
         // call site (and every other type) leaves this null, unchanged.
-        carriedAgeSecOverride: Long? = null
+        carriedAgeSecOverride: Long? = null,
+        // A1.9: the signed wire timestamp of this frame (null if unknown) — part of the chat dedupe key.
+        signedTsSec: Long? = null
     ) {
+        // A1.9: one user-visible message = one delivery, whether it arrives live, carried, or both.
+        MessageDedupe.keyFor(header.type, header.srcId, payload, signedTsSec)?.let { key ->
+            if (messageDedupe.isDuplicate(key)) {
+                logPerSrcThrottled(header.srcId) { "MESH: dropped duplicate message type=${header.type} from=${MeshFrame.hex(header.srcId)}" }
+                return
+            }
+        }
         when (header.type) {
             TYPE_CONFIG -> {
                 val gc = groupCall
