@@ -3,8 +3,6 @@ package com.opencall.relay.settings
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
-import com.opencall.relay.RelayForegroundService
-import com.opencall.relay.RelayService
 import com.opencall.relay.account.AccountDeletionClient
 import com.opencall.relay.account.AccountStore
 import com.opencall.relay.databinding.ActivitySettingsBinding
@@ -365,8 +363,6 @@ class SettingsActivity : AppCompatActivity() {
                         this, "Couldn't reach the server — deleting local data anyway", android.widget.Toast.LENGTH_LONG
                     ).show()
                 }
-                stopService(Intent(this, RelayService::class.java).apply { action = RelayService.ACTION_STOP })
-                stopService(Intent(this, RelayForegroundService::class.java).apply { action = RelayForegroundService.ACTION_STOP })
                 stopService(Intent(this, OfflineCallService::class.java).apply { action = OfflineCallService.ACTION_STOP })
                 AccountStore.clearSipCredential(this)
                 AccountStore.clearSimNumber(this)

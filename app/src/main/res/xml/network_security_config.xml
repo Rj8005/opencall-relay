@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A2.7: cleartext traffic is OFF everywhere. Every server this app talks to (signal, ocp-node, opencall.space) is
+     https/wss. The Wi-Fi share page (ApkHttpServer) is a SERVER the app runs, which this setting does not affect. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

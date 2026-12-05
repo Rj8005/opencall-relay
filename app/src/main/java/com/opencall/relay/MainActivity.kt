@@ -15,7 +15,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.telephony.SmsManager
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -111,16 +110,6 @@ class MainActivity : AppCompatActivity() {
     // to SettingsActivity along with the rest of Cards 1/2/3 — this
     // Activity no longer shows relay status directly.
 
-    private val relaySmsReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != RelayService.ACTION_RELAY_SMS) return
-            val callId       = intent.getStringExtra("callId")       ?: return
-            val targetNumber = intent.getStringExtra("targetNumber") ?: return
-            val joinURL      = intent.getStringExtra("joinURL")      ?: return
-            handleRelaySms(callId, targetNumber, joinURL)
-        }
-    }
-    private var smsReceiverRegistered = false
 
     private val COUNTRY_SCORES = mapOf(
         "IN"      to mapOf("whatsapp" to 95, "sms" to 80, "telegram" to 65,
@@ -203,7 +192,6 @@ class MainActivity : AppCompatActivity() {
             getSharedPreferences("opencall", MODE_PRIVATE).edit()
                 .putBoolean("setup_complete", false)
                 .apply()
-            stopRelayService()
             onboardingFlow.restart()
             showScreen("setup")
             return
@@ -230,6 +218,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupTabShell() {
         internationalScreen = InternationalCallScreen(this, binding.tabInternational)
+        // A2.5: the dialer asks this tab's WebView (JsSIP) to dial phone numbers — no SIM involved.
+        com.opencall.relay.international.PhoneDialRequests.handler = { number -> showTab(AppTab.INTERNATIONAL); internationalScreen.dial(number) }
         phoneTabController = PhoneTabController(
             this, binding.tabPhone,
             phoneCallPermissionLauncher, phoneCallLogPermissionLauncher, phoneContactsPermissionLauncher,
@@ -343,12 +333,6 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun stopRelayService() {
-        startService(Intent(this, RelayService::class.java).apply {
-            action = RelayService.ACTION_STOP
-        })
-    }
-
     // PART 1.3: startRelay()/stopRelay() (RelayForegroundService toggle) moved
     // to SettingsActivity along with the Start/Stop Relay button itself.
 
@@ -423,53 +407,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (smsReceiverRegistered) {
-            unregisterReceiver(relaySmsReceiver)
-            smsReceiverRegistered = false
-        }
         // ONBOARDING REWRITE: RingMarkView's pulse is a running ValueAnimator
         // — stop it whenever this Activity isn't visible, per the task's own
         // instruction.
         if (::onboardingFlow.isInitialized) onboardingFlow.onPause()
-    }
-
-    // â”€â”€ SMS relay â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    private fun handleRelaySms(callId: String, targetNumber: String, joinURL: String) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS)
-                != PackageManager.PERMISSION_GRANTED) {
-            // A1.5: no runtime SMS permission request any more (SEND_SMS is not declared in the
-            // manifest and the legacy SMS relay is retired) — just give up.
-            android.util.Log.w("MainActivity", "relay SMS dropped: SEND_SMS not granted")
-            return
-        }
-
-        val smsText = "Hi! You have a free call waiting on OpenCall.\n" +
-                      "Tap to answer: $joinURL\n" +
-                      "(No app needed - works in any browser)"
-
-        try {
-            @Suppress("DEPRECATION")
-            val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                getSystemService(SmsManager::class.java)
-            else
-                SmsManager.getDefault()
-
-            val parts = smsManager.divideMessage(smsText)
-            smsManager.sendMultipartTextMessage(targetNumber, null, parts, null, null)
-            notifySmsSent(callId, "ok")
-        } catch (e: Exception) {
-            Toast.makeText(this, "SMS send failed: ${e.message}", Toast.LENGTH_SHORT).show()
-            notifySmsSent(callId, "error")
-        }
-    }
-
-    private fun notifySmsSent(callId: String, status: String) {
-        startService(Intent(this, RelayService::class.java).apply {
-            action = RelayService.ACTION_SMS_SENT
-            putExtra("callId", callId)
-            putExtra("status", status)
-        })
     }
 
     // â”€â”€ Number validation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
