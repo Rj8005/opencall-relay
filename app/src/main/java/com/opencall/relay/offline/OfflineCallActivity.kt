@@ -4007,10 +4007,27 @@ class OfflineCallActivity : AppCompatActivity() {
             visibility = View.GONE
             setOnClickListener { showAttachmentMenu() }
         }
+        // B6: hold-to-talk on the group channel. The floor, audio and jitter buffer live in PttController (mesh service).
+        val pttHoldButton = Button(this).apply {
+            text = "🎙"
+            setOnTouchListener { v, e ->
+                val ptt = mediaTransport?.ptt
+                when (e.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        ptt?.onStatus = { s -> runOnUiThread { text = if (s.isEmpty()) "🎙" else "🎙 $s" } }
+                        ptt?.onFloor = { holder, name -> runOnUiThread { text = if (holder == 0L) "🎙" else "🎙 $name" } }
+                        ptt?.press(); v.isPressed = true; true
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { ptt?.release(); v.isPressed = false; true }
+                    else -> false
+                }
+            }
+        }
         val composerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
             addView(messagesComposerInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(pttHoldButton)
             addView(attachmentMenuButton)
             addView(voiceNoteHoldButton)
             addView(sendBtn)

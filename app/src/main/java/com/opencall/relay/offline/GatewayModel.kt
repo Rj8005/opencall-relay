@@ -104,7 +104,7 @@ object GatewayModel {
     // ── what may cross a gateway ─────────────────────────────────────────────
     /** Video and live audio never cross; neither do per-link/local-only frames. Everything listed is end-to-end signed
      *  (and group-key encrypted), so a gateway cannot forge or read it. */
-    private val TUNNEL_TYPES: Set<Int> = setOf(4, 20, 21, 22, 23, 24, 35, 41, 42, 43, 48, 49, 50)
+    private val TUNNEL_TYPES: Set<Int> = setOf(4, 20, 21, 22, 23, 24, 35, 41, 42, 43, 50)
     fun canTunnel(type: Int): Boolean = type in TUNNEL_TYPES
     fun isVideoOrMedia(type: Int): Boolean = type in setOf(1, 2, 3, 37, 38, 39, 40)
 

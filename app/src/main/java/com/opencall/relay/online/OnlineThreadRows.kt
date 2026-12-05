@@ -11,6 +11,7 @@ import android.widget.TextView
 /** A3.1: the online threads shown in the Messages tab beside the mesh threads (plain rows; the thread opens its own screen). */
 object OnlineThreadRows {
     fun titleFor(context: Context, peer: String): String =
+        if (peer.startsWith("ptt:")) "Group PTT — missed turns" else
         OcpContacts.all(context).firstOrNull { it.ocp == peer }?.label ?: (peer.take(12) + "…")
 
     fun build(activity: Activity): List<View> {

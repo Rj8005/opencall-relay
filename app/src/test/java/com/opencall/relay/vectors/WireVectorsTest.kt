@@ -266,7 +266,7 @@ class WireVectorsTest {
                 "replayWindowSec" to MeshSigner.REPLAY_WINDOW_SEC, "seenSignatureCapacity" to 512,
                 "ttlBroadcast" to 6, "ttlUnicast" to 8,
                 "broadcastId" to hexId(MeshFrame.BROADCAST_ID), "pendingId" to hexId(MeshFrame.PENDING_ID),
-                "unsignedTypes" to listOf(1, 2, 3, 37, 38, 39, 40)
+                "unsignedTypes" to listOf(1, 2, 3, 37, 38, 39, 40, 49)
             ),
             "identities" to linkedMapOf(
                 "alice" to identityJson(alice), "bob" to identityJson(bob)

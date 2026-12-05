@@ -116,6 +116,7 @@ class MeshSignerTest {
         assertFalse(MeshSigner.isSignedType(1))
         assertFalse(MeshSigner.isSignedType(2))
         assertFalse(MeshSigner.isSignedType(3))
+        assertFalse(MeshSigner.isSignedType(49))   // PTT_AUDIO
         listOf<Byte>(4, 7, 20, 28, 29, 100).forEach {
             assertTrue("type $it should be signed", MeshSigner.isSignedType(it))
         }

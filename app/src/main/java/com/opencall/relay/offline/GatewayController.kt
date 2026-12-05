@@ -28,6 +28,9 @@ class GatewayController(context: Context, private val host: Host) {
         /** Hands a tunneled frame to the local mesh (flood as GO, or via the uplink as a client). */
         fun inject(raw: ByteArray, remoteGroupId: String): Boolean
         fun isRemoteMember(nodeId: Long): Boolean
+        /** B6: the signal server's PTT decision / audio for the bridged group. */
+        fun onServerPtt(j: JSONObject)
+        fun onServerPttAudio(b: ByteArray)
         fun onTwinRoster(r: GatewayWire.Roster, verified: List<GatewayWire.RemoteMember>)
     }
 
@@ -54,12 +57,13 @@ class GatewayController(context: Context, private val host: Host) {
         }
     }
     private val sessionListener = OnlineSession.MessageListener { type, j -> if (started) onSession(type, j) }
+    private val binaryListener = OnlineSession.BinaryListener { b -> if (started && active) host.onServerPttAudio(b) }
     private val stateListener = OnlineSession.StateListener { s -> main.post { if (s == OnlineSession.State.REGISTERED && active) hello() } }
 
     fun start() {
         if (started) return
         started = true
-        session.addMessageListener(sessionListener); session.addStateListener(stateListener)
+        session.addMessageListener(sessionListener); session.addStateListener(stateListener); session.addBinaryListener(binaryListener)
         com.opencall.relay.online.NetworkMonitor.get(app).start()
         main.post(tick)
     }
@@ -68,7 +72,7 @@ class GatewayController(context: Context, private val host: Host) {
         if (!started) return
         started = false
         main.removeCallbacks(tick)
-        session.removeMessageListener(sessionListener); session.removeStateListener(stateListener)
+        session.removeMessageListener(sessionListener); session.removeStateListener(stateListener); session.removeBinaryListener(binaryListener)
         // tell the others we are gone, then release the session
         sendAnnounce(optIn = false)
         active = false; standby = false; session.setGatewayActive(false)
@@ -137,6 +141,7 @@ class GatewayController(context: Context, private val host: Host) {
     private fun onSession(type: String, j: JSONObject) {
         when (type) {
             "mesh_frame" -> if (active) GatewayWire.parseMeshFrame(j)?.let { t -> Thread { inboundTunnel(t) }.start() }
+            "ptt" -> if (active) host.onServerPtt(j)
             "gw_reach" -> if (active) GatewayWire.parseReach(j)?.let { (g, members) -> Thread { remoteReach(g, members) }.start() }
         }
     }
@@ -187,6 +192,18 @@ class GatewayController(context: Context, private val host: Host) {
         host.onTwinRoster(roster, out)
         // our mesh learns the same list (encrypted under OUR group key by the normal send path)
         host.sendFrame(MeshFrame.BROADCAST_ID, GatewayWire.TYPE_TWIN_ROSTER, GatewayWire.encodeRoster(roster))
+    }
+
+    // ── PTT through the server (B6) ──────────────────────────────────────────
+    /** The id of the current active gateway (null if none) — mesh phones accept the server's PTT decisions only from it. */
+    fun activeGatewayId(): Long? = tracker.lastActive
+
+    fun sendPttCtrl(channel: Long, op: PttModel.Op) {
+        if (active) session.send(linkedMapOf("type" to "ptt", "channel" to "%016x".format(channel), "op" to op.server))
+    }
+
+    fun sendPttAudio(channel: Long, seq: Int, opus: ByteArray) {
+        if (active) session.sendBinary(PttModel.encodeServerAudio(channel, seq, opus))
     }
 
     // ── BRIDGED_MSG (A5.5 / A8.3) ────────────────────────────────────────────

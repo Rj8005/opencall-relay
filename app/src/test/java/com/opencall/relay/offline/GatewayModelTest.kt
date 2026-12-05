@@ -80,7 +80,8 @@ class GatewayModelTest {
 
     @Test fun `video and live audio never cross a gateway, signed text and PTT may`() {
         for (t in intArrayOf(1, 2, 3, 37, 38, 39, 40)) { assertFalse(GatewayModel.canTunnel(t)); assertTrue(GatewayModel.isVideoOrMedia(t)) }
-        for (t in intArrayOf(4, 20, 35, 41, 49, 50)) assertTrue(GatewayModel.canTunnel(t))
+        for (t in intArrayOf(4, 20, 35, 41, 50)) assertTrue(GatewayModel.canTunnel(t))
+        for (t in intArrayOf(48, 49)) assertFalse("PTT goes through the server, not mesh_frame", GatewayModel.canTunnel(t))
         for (t in intArrayOf(7, 25, 44, 45, 46)) assertFalse("type $t is local-only", GatewayModel.canTunnel(t))
     }
 

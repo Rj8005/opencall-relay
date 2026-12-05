@@ -128,7 +128,7 @@ class MeshSigner(
         // TYPE_FRAME_LOW(40) are the low-layer video stream's csd/frame
         // types — same raw, high-frequency media shape as TYPE_CONFIG(1)/
         // TYPE_FRAME(2), so they join this set for the identical reason.
-        private val UNSIGNED_TYPES: Set<Byte> = setOf(1, 2, 3, 37, 38, 39, 40)
+        private val UNSIGNED_TYPES: Set<Byte> = setOf(1, 2, 3, 37, 38, 39, 40, 49)   // 49 PTT_AUDIO: live audio, unsigned like 1-3 (group-key encrypted)
 
         /** Complement, not an allowlist — see class doc. */
         fun isSignedType(type: Byte): Boolean = type !in UNSIGNED_TYPES

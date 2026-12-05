@@ -111,7 +111,7 @@ see the quirk in section 17 (it can desynchronise a TCP stream mid-frame).
 
 ### 4.1 Which types are signed
 
-`MeshSigner.isSignedType(type) = type !in {1, 2, 3, 37, 38, 39, 40}`. It is a complement: **every other type,
+`MeshSigner.isSignedType(type) = type !in {1, 2, 3, 37, 38, 39, 40, 49}`. It is a complement: **every other type,
 including numbers not defined here, is signed** (`MeshSigner.kt`, `UNSIGNED_TYPES`).
 
 | Unsigned | Name |
@@ -123,6 +123,7 @@ including numbers not defined here, is signed** (`MeshSigner.kt`, `UNSIGNED_TYPE
 | 38 | AUDIO_TS |
 | 39 | CONFIG_LOW |
 | 40 | FRAME_LOW |
+| 49 | PTT_AUDIO (B6, live push-to-talk) |
 
 Everything else (4..36, 41..43, and any unknown number) is signed.
 
@@ -761,3 +762,12 @@ All four are signed. 45 and 46 are plaintext; 47 and 50 are group-key encrypted.
   and opens it like any online message. A gateway never signs as the author.
 - **Tunnel** (`mesh_frame {linkId, frame}`): only types {4, 20–24, 35, 41–43, 48, 49, 50} and only broadcast or remote-addressed frames; never video/audio (1, 2, 3, 37–40);
   the tunnel costs 1 TTL (a frame with ttl ≤ 1 is not tunneled); a loop guard remembers every tunneled payload for 2 minutes so frames never ping-pong.
+
+### 19.6 Live push-to-talk (B6) — types 48, 49
+
+- **48 PTT_CTRL** (signed, encrypted), 19 bytes: `[channel 8 BE][op u8: 1 req, 2 grant, 3 deny, 4 release][holder nodeId 8][seq u16]`. `channel` = the group id (admin nodeId).
+  A member sends `req` / `release` (holder = itself) to the group owner (GO); the GO broadcasts `grant` / `release`, or unicasts `deny`. One speaker per channel,
+  30 s maximum per turn (the GO ends it). For a bridged group the active gateway forwards control to the server as `{type:"ptt", channel:"<16 hex>", op}` and
+  rebroadcasts the server's answer as a PTT_CTRL it sends itself; receivers accept a decision from the GO **or the active gateway**, and the server's decision wins.
+- **49 PTT_AUDIO** (**unsigned** like 1–3, encrypted): `[seq u16 BE][Opus 20 ms @ 16 kHz mono, 16 kbps]`; the speaker is the frame's srcId. Listeners hold ~200 ms (10 frames)
+  in a jitter buffer ordered by the wrapping 16-bit seq. PTT never uses `mesh_frame` tunneling; the server channel carries it: binary WS frame `[0x50][channel 8][seq 2][Opus]`.

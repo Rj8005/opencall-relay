@@ -1908,6 +1908,8 @@ class OfflineMediaTransport(
         }
         override fun inject(raw: ByteArray, remoteGroupId: String): Boolean = injectTunneled(raw)
         override fun isRemoteMember(nodeId: Long): Boolean = twinRemote.containsKey(nodeId)
+        override fun onServerPtt(j: org.json.JSONObject) = ptt.onServerCtrl(j)
+        override fun onServerPttAudio(b: ByteArray) = ptt.onServerAudio(b)
         override fun onTwinRoster(r: GatewayWire.Roster, verified: List<GatewayWire.RemoteMember>) = applyTwinRoster(r, verified, fromAdmin = false)
     })
 
@@ -2018,6 +2020,36 @@ class OfflineMediaTransport(
         val body = GatewayWire.wrapBridged(envelopeJson) ?: return false
         (chatHandler ?: mainHandler).post { writeFrame(nodeId, GatewayWire.TYPE_BRIDGED_MSG, body) }
         return true
+    }
+
+    // ── B6: live push-to-talk ────────────────────────────────────────────────
+    val ptt: PttController = PttController(context, object : PttController.Host {
+        override val localNodeId: Long get() = this@OfflineMediaTransport.localNodeId
+        override val isGroupOwner: Boolean get() = this@OfflineMediaTransport.isGroupOwner
+        override fun groupOwnerId(): Long? = if (isGroupOwner) localNodeId else parentNodeId
+        override fun channel(): Long? = groupKeyVault.current()?.adminNodeId
+        override fun send(dst: Long, type: Byte, payload: ByteArray) = writeFrame(dst, type, payload)
+        override fun isBridged(): Boolean = twinStore.completeLinkIds().isNotEmpty()
+        override fun activeGatewayId(): Long? = gateway.activeGatewayId()
+        override fun serverCtrl(channel: Long, op: PttModel.Op) = gateway.sendPttCtrl(channel, op)
+        override fun serverAudio(channel: Long, seq: Int, opus: ByteArray) = gateway.sendPttAudio(channel, seq, opus)
+        override fun displayName(nodeId: Long): String = if (nodeId == localNodeId) "You" else nameFor(nodeId)
+    })
+
+    /** A gateway that SEES a local speaker's turn (it is not the GO) relays it to the server for a bridged group. */
+    private fun gatewayForwardPtt(header: MeshFrame.Header, payload: ByteArray) {
+        if (!gateway.active || twinStore.completeLinkIds().isEmpty() || header.srcId == localNodeId) return
+        val ch = groupKeyVault.current()?.adminNodeId ?: return
+        when (header.type) {
+            PttModel.TYPE_PTT_CTRL -> PttModel.decodeCtrl(payload)?.let { c ->
+                if (c.channel == ch && header.srcId != gateway.activeGatewayId()) when (c.op) {
+                    PttModel.Op.GRANT -> gateway.sendPttCtrl(ch, PttModel.Op.REQ)
+                    PttModel.Op.RELEASE -> gateway.sendPttCtrl(ch, PttModel.Op.RELEASE)
+                    else -> Unit
+                }
+            }
+            PttModel.TYPE_PTT_AUDIO -> PttModel.decodeAudio(payload)?.let { gateway.sendPttAudio(ch, it.seq, it.opus) }
+        }
     }
     /** A1.3: at most one drop line per origin per minute. */
     private val carriedDropLog = PerKeyThrottle(60_000L)
@@ -3754,6 +3786,7 @@ class OfflineMediaTransport(
         bleBeacon.start(localNodeId)
         meshElection.start()
         gateway.start()   // B5: announces only if this phone opted in to share its internet
+        ptt.start()       // B6
         // PHASE 7A: seed verified pubkeys persisted from a prior session — a
         // peer's key survives a restart the same way the ledger/carry queue do.
         routingTable.seedVerifiedPubkeys(meshSigner.loadPersistedPubkeys())
@@ -3859,6 +3892,7 @@ class OfflineMediaTransport(
         bleBeacon.stop()
         meshElection.stop()
         gateway.stop()
+        ptt.stop()
         meshSigner.shutdown()
     }
 
@@ -5805,6 +5839,8 @@ class OfflineMediaTransport(
             TYPE_SOS_ACK -> meshSosManager.handleSosAckFrame(header)
             TYPE_GROUP_KEY -> handleGroupKeyFrame(header, payload)
             GatewayModel.TYPE_GW_ANNOUNCE -> gateway.onAnnounce(header.srcId, payload)
+            PttModel.TYPE_PTT_CTRL -> { ptt.onCtrl(header.srcId, payload); gatewayForwardPtt(header, payload) }
+            PttModel.TYPE_PTT_AUDIO -> { ptt.onAudio(header.srcId, payload); gatewayForwardPtt(header, payload) }
             GatewayWire.TYPE_TWIN_LINK -> handleTwinLinkFrame(header, payload)
             GatewayWire.TYPE_TWIN_ROSTER -> handleTwinRosterFrame(header, payload)
             GatewayWire.TYPE_BRIDGED_MSG -> handleBridgedFrame(header, payload, isLive)
