@@ -61,6 +61,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.tvDeleteAccount.setOnClickListener { confirmDeleteAccount() }
         addShareRow()
+        addOnlineAccountRow()
         addBleLinkTestRow()
     }
 
@@ -101,6 +102,41 @@ class SettingsActivity : AppCompatActivity() {
             ).apply { bottomMargin = (20 * density).toInt() }
         )
     }
+    /** A2.1: "Online account" row — create / sign in with @username, password or the 12 words. */
+    private fun addOnlineAccountRow() {
+        val anchor = binding.rowOfflineMeshSettings
+        val parent = anchor.parent as? android.widget.LinearLayout ?: return
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setBackgroundResource(com.opencall.relay.R.drawable.card_bg)
+            setPadding(pad, pad, pad, pad)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { startActivity(Intent(this@SettingsActivity, com.opencall.relay.online.AccountActivity::class.java)) }
+        }
+        val u = com.opencall.relay.online.OnlineAccount.username(this)
+        row.addView(android.widget.TextView(this).apply {
+            text = if (com.opencall.relay.online.OnlineAccount.isSignedIn(this@SettingsActivity)) "Online account" + (u?.let { " (@$it)" } ?: "") else "Online account — sign in or create"
+            textSize = 14f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, com.opencall.relay.R.color.text_primary))
+        }, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(android.widget.TextView(this).apply {
+            text = "›"
+            textSize = 18f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, com.opencall.relay.R.color.text_secondary))
+        })
+        parent.addView(
+            row,
+            parent.indexOfChild(anchor) + 1,
+            android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (20 * density).toInt() }
+        )
+    }
+
 
     /** Share OpenCall: a row under "Offline mesh settings" built here (same card look as that row) rather
      *  than in activity_settings.xml. Launches ShareActivity directly; ShareApkService refuses with a

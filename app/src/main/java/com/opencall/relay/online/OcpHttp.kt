@@ -1,0 +1,61 @@
+package com.opencall.relay.online
+
+import android.util.Log
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * B2: the two HTTP APIs the account talks to.
+ *  - ocp-node (https://node.opencall.space): directory + push + twin, Ed25519-authenticated per request.
+ *  - the signal server's HTTP base (https://signal.opencall.space): the password vault (the /vault endpoints).
+ * Every call degrades gracefully: the endpoint may not be deployed yet, so a failure is logged ONCE per path and
+ * returned as an [Result] error — never thrown into the UI.
+ */
+object OcpHttp {
+    const val NODE = "https://node.opencall.space"
+    const val SIGNAL_HTTP = "https://signal.opencall.space"
+    const val SIGNAL_WS = "wss://signal.opencall.space"
+    private val JSON = "application/json".toMediaType()
+    private val warned = ConcurrentHashMap.newKeySet<String>()
+
+    val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).writeTimeout(10, TimeUnit.SECONDS).build()
+
+    data class Result(val status: Int, val body: JSONObject?, val error: String? = null) {
+        val ok: Boolean get() = status in 200..299
+    }
+
+    fun warnOnce(key: String, msg: String) { if (warned.add(key)) Log.w("OcpHttp", "$key unavailable: $msg") }
+
+    /** Authenticated request to ocp-node: X-OCP (64-hex pubkey), X-TS, X-SIG over "<METHOD>\n<PATH>\n<TS>\n<sha256hex(body)>". */
+    fun nodeAuthed(account: AccountCrypto.AccountKey, method: String, path: String, bodyJson: String?): Result {
+        val body = bodyJson ?: ""
+        val ts = System.currentTimeMillis() / 1000
+        val sig = account.signB64(AccountCrypto.httpSigText(method, path, ts, body))
+        val req = Request.Builder().url(NODE + path)
+            .header("X-OCP", account.ocp.removePrefix("ocp:")).header("X-TS", ts.toString()).header("X-SIG", sig)
+            .method(method, if (method == "GET") null else body.toRequestBody(JSON)).build()
+        return exec(req, "$method $path")
+    }
+
+    fun nodeGet(path: String): Result = exec(Request.Builder().url(NODE + path).get().build(), "GET $path")
+
+    fun vaultPost(path: String, body: JSONObject): Result =
+        exec(Request.Builder().url(SIGNAL_HTTP + path).post(body.toString().toRequestBody(JSON)).build(), "POST $path")
+
+    private fun exec(req: Request, label: String): Result = try {
+        client.newCall(req).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            val json = try { if (text.isNotEmpty()) JSONObject(text) else null } catch (_: Exception) { null }
+            Result(r.code, json, json?.optString("error")?.takeIf { it.isNotEmpty() })
+        }
+    } catch (e: Exception) {
+        warnOnce(label, e.javaClass.simpleName)
+        Result(0, null, "network")
+    }
+}

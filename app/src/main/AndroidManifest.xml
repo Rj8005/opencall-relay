@@ -133,6 +133,12 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- A2.1: online account (create / sign in / 12 words). -->
+        <activity
+            android:name=".online.AccountActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <activity
             android:name=".IncomingCallActivity"
             android:exported="false"
