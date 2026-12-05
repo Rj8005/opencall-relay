@@ -38,6 +38,8 @@ class OnlineSession private constructor(context: Context) {
     private var attempt = 0
     private var foreground = false
     private var callActive = false
+    private var wakeUntilMs = 0L
+    private fun pushWake() = android.os.SystemClock.elapsedRealtime() < wakeUntilMs
     private var retry: Runnable? = null
     private var started = false
 
@@ -60,11 +62,20 @@ class OnlineSession private constructor(context: Context) {
 
     fun setForeground(value: Boolean) { main.post { foreground = value; evaluate() } }
     fun setCallActive(value: Boolean) { main.post { callActive = value; evaluate() } }
+
+    /** A2.4: an FCM wake-up keeps the session open for [ms] so the call / mailbox can arrive, then lets it close. */
+    fun wakeFor(ms: Long) {
+        main.post {
+            wakeUntilMs = android.os.SystemClock.elapsedRealtime() + ms
+            evaluate()
+            main.postDelayed({ evaluate() }, ms + 100)
+        }
+    }
     /** Call after signing in / out. */
     fun refresh() { main.post { closeSocket("account changed"); attempt = 0; evaluate() } }
 
     private fun evaluate() {
-        val want = SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive)
+        val want = SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive, pushWake())
         if (want && socket == null && retry == null) connect()
         if (!want) { cancelRetry(); closeSocket("not wanted") }
     }
@@ -100,7 +111,7 @@ class OnlineSession private constructor(context: Context) {
         if (socket !== ws) return
         socket = null
         setState(State.CLOSED)
-        if (SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive)) {
+        if (SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive, pushWake())) {
             val delay = SessionPolicy.backoffMs(attempt++, (Math.random() * 500).toLong())
             val r = Runnable { retry = null; evaluate() }
             retry = r

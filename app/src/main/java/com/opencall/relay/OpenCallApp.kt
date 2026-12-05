@@ -24,6 +24,8 @@ class OpenCallApp : Application() {
 
         // A2.3: the online session lives while the app is in the foreground (or a call is active) and the network is
         // VALIDATED; count started activities to know "foreground".
+        com.opencall.relay.push.OcpFirebase.init(this)
+        if (com.opencall.relay.online.OnlineAccount.isSignedIn(this)) com.opencall.relay.push.OcpFirebase.registerToken(this)
         val session = OnlineSession.get(this)
         session.start()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

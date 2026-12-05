@@ -23,6 +23,19 @@ android {
         // not a JVM unit test. First androidTest in this project.
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
+    // A2.4: Firebase is initialised MANUALLY from FirebaseOptions built out of BuildConfig fields. The values come
+    // from the gitignored local.properties (firebase.apiKey / appId / projectId / senderId); with none of them the
+    // build still works and push + crash reporting simply stay off. No google-services.json is needed.
+    def localPropsFile = rootProject.file("local.properties")
+    def localProps = new Properties()
+    if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
+    def fbValue = { String k -> '"' + (localProps.getProperty(k) ?: '').replace('"', '') + '"' }
+    defaultConfig {
+        buildConfigField "String", "FIREBASE_API_KEY", fbValue('firebase.apiKey')
+        buildConfigField "String", "FIREBASE_APP_ID", fbValue('firebase.appId')
+        buildConfigField "String", "FIREBASE_PROJECT_ID", fbValue('firebase.projectId')
+        buildConfigField "String", "FIREBASE_SENDER_ID", fbValue('firebase.senderId')
+    }
     // Release credentials live in the gitignored keystore.properties at the
     // repo root — never as literals here. Absent file = release signing left
     // unconfigured (debug builds are unaffected).
@@ -72,6 +85,7 @@ android {
     }
     buildFeatures {
         viewBinding true
+        buildConfig true
     }
     testOptions {
         unitTests {
@@ -108,6 +122,10 @@ dependencies {
     // OfflineIdentity.kt's class doc for how it's used (lightweight API, no JCA
     // Provider registration needed for Ed25519 specifically).
     implementation 'org.bouncycastle:bcprov-jdk18on:1.78.1'
+    // A2.4: push (FCM data messages) + crash reporting, manually initialised — see the buildConfigField block above.
+    implementation platform('com.google.firebase:firebase-bom:33.5.1')
+    implementation 'com.google.firebase:firebase-messaging'
+    implementation 'com.google.firebase:firebase-crashlytics'
     // PHASE 5A: first JVM-only unit tests in this project (MeshLocationTest) — pure
     // Kotlin codec, no Android/Robolectric dependency needed.
     testImplementation 'junit:junit:4.13.2'

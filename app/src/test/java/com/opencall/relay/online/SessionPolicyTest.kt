@@ -28,4 +28,10 @@ class SessionPolicyTest {
         assertFalse(j.has("number")); assertFalse(j.has("phone"))
         assertFalse(JSONObject(SessionPolicy.registerJson(acct, null, "x")).has("username"))
     }
+
+    @Test fun `an FCM wake keeps the session open while backgrounded`() {
+        assertTrue(SessionPolicy.shouldBeOpen(true, true, false, false, pushWake = true))
+        assertFalse(SessionPolicy.shouldBeOpen(true, false, false, false, pushWake = true)) // still needs VALIDATED
+        assertFalse(SessionPolicy.shouldBeOpen(false, true, false, false, pushWake = true)) // and an account
+    }
 }
