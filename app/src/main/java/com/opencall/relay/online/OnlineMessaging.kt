@@ -36,8 +36,21 @@ class OnlineMessaging private constructor(context: Context) {
     }
 
     /** [audio] = the recorded AAC/MP4 bytes. */
-    fun sendVoice(to: String, audio: ByteArray, durationMs: Int): String? {
-        val pt = OnlineMsg.voicePlain(durationMs, audio) ?: return "Voice note too large"
+    /** Current uplink class (A8.1/A8.2) from the network monitor + the RTT probe. */
+    fun thinMode(): ThinPipe.Mode {
+        val settings = com.opencall.relay.offline.GatewaySettings.get(app)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastProbeMs > 30_000L) { lastProbeMs = now; settings.probeRtt() }
+        val s = settings.net
+        return ThinPipe.mode(s.metered, settings.rttMs, s.bandwidthConstrained, s.satellite)
+    }
+    private var lastProbeMs = 0L
+
+    fun sendVoice(to: String, audio: ByteArray, durationMs: Int, fmt: Int = OnlineMsg.VOICE_AAC_MP4): String? {
+        val m = thinMode()
+        if (!ThinPipe.allowsVoice(m)) return "This connection is text-only — voice notes are off"
+        if (ThinPipe.voiceMustBeOpusThin(m) && fmt != OnlineMsg.VOICE_OGG_OPUS) return "Slow or metered connection — record the voice note in thin mode"
+        val pt = OnlineMsg.voicePlain(durationMs, audio, fmt) ?: return "Voice note too large"
         return send(to, OnlineMsg.Kind.VOICE, pt, null, durationMs, audio)
     }
 
@@ -73,7 +86,10 @@ class OnlineMessaging private constructor(context: Context) {
         }
     }
 
-    fun flushOutbox() { store.pendingOutgoing().forEach { trySend(it) } }
+    /** A8.1: on a thin pipe every text goes before any voice note. */
+    fun flushOutbox() {
+        ThinPipe.order(store.pendingOutgoing(), thinMode(), { it.kind == OnlineMsg.Kind.TEXT }, { it.tsSec }).forEach { trySend(it) }
+    }
 
     // ── incoming ─────────────────────────────────────────────────────────────
     private fun onSignal(type: String, j: JSONObject, raw: String) {

@@ -75,7 +75,7 @@ class GatewayController(context: Context, private val host: Host) {
         session.removeMessageListener(sessionListener); session.removeStateListener(stateListener); session.removeBinaryListener(binaryListener)
         // tell the others we are gone, then release the session
         sendAnnounce(optIn = false)
-        active = false; standby = false; session.setGatewayActive(false)
+        active = false; standby = false; session.setGatewayActive(false); updateWakeLock()
         tracker.clear()
     }
 
@@ -86,6 +86,15 @@ class GatewayController(context: Context, private val host: Host) {
         // A8.4: "Always be the gateway" counts only while charging
         val optIn = optInOverride ?: (settings.enabled || (settings.alwaysGateway && charging))
         return GatewayModel.Announce(optIn, net.validated && OnlineAccount.isSignedIn(app), net.metered, charging, bat, settings.rttMs)
+    }
+
+    /** A8.4: a community node keeps the CPU awake (screen off) while it is the active gateway and charging. */
+    private var wake: android.os.PowerManager.WakeLock? = null
+    private fun updateWakeLock() {
+        val want = active && settings.alwaysGateway && host.battery().second
+        if (want && wake == null) {
+            wake = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "opencall:gateway").also { it.setReferenceCounted(false); it.acquire(60 * 60_000L) }
+        } else if (!want) { try { wake?.release() } catch (_: Exception) {}; wake = null }
     }
 
     private fun sendAnnounce(optIn: Boolean? = null) {
@@ -99,6 +108,7 @@ class GatewayController(context: Context, private val host: Host) {
         if (nowMs - lastProbeMs >= GatewaySettings.PROBE_INTERVAL_MS) { lastProbeMs = nowMs; settings.probeRtt() }
         sendAnnounce()
         reelect(nowMs)
+        updateWakeLock()   // also re-evaluates charging / the setting every step
         if (active && nowMs - lastReachMs >= 30_000L) { lastReachMs = nowMs; reach() }
     }
 
@@ -120,6 +130,7 @@ class GatewayController(context: Context, private val host: Host) {
             active = nowActive
             Log.d("OFFTRACE", "GATEWAY: this phone is ${if (active) "ACTIVE" else if (standby) "standby" else "not a gateway"} (active=${r.active?.let { MeshFrame.hex(it) }})")
             session.setGatewayActive(active)
+            updateWakeLock()
             if (active) { lastReachMs = 0L; hello() }
             // A5.7/A8.3: a gateway appeared — carried off-mesh items are offered to it through the normal carrier path
         }

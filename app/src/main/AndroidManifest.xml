@@ -96,6 +96,12 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.OpenCallRelay">
 
+        <!-- A8.2: this app is designed for very low bandwidth — text-first, thin-pipe voice, and text-only on a satellite / bandwidth-constrained link
+             (see online/ThinPipe). Declared so a satellite-capable platform may leave this app's data on. -->
+        <meta-data
+            android:name="android.telephony.PROPERTY_SATELLITE_DATA_OPTIMIZED"
+            android:value="true" />
+
         <!-- PART 2.2: targeting API 36 means every android:screenOrientation
              below is IGNORED on displays with smallest width >= 600dp (this
              is the platform behavior, not something a manifest flag alone

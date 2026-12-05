@@ -88,13 +88,29 @@ class OnlineThreadActivity : Activity() {
         Thread({ messaging.sendText(peer, t)?.let { r -> runOnUiThread { Toast.makeText(this, r, Toast.LENGTH_LONG).show() } } }, "OnlineSend").start()
     }
 
+    private var thin: OpusVoiceRecorder? = null
+
     private fun startRecording(btn: Button) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC); return }
+        val mode = messaging.thinMode()
+        if (!ThinPipe.allowsVoice(mode)) { Toast.makeText(this, "This connection is text-only — voice notes are off", Toast.LENGTH_LONG).show(); return }
+        if (ThinPipe.voiceMustBeOpusThin(mode)) {
+            // A8.1: slow or metered link — Opus at 8 kbps in Ogg
+            val r = OpusVoiceRecorder().also { thin = it }
+            btn.text = "●"
+            Thread({
+                val res = r.record()
+                runOnUiThread { btn.text = "🎤" }
+                if (res != null) messaging.sendVoice(peer, res.ogg, res.durationMs, OnlineMsg.VOICE_OGG_OPUS)?.let { e -> runOnUiThread { Toast.makeText(this, e, Toast.LENGTH_LONG).show() } }
+            }, "OnlineThinVoice").start()
+            return
+        }
         btn.text = if (recorder.start { r -> sendVoice(r) }) "●" else "🎤"
     }
 
     private fun stopRecording(btn: Button, send: Boolean) {
         btn.text = "🎤"
+        thin?.let { it.requestStop(); thin = null; return }
         if (!recorder.isRecording) return
         if (send) recorder.stop()?.let { sendVoice(it) } else recorder.cancel()
     }

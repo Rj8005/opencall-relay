@@ -69,6 +69,7 @@ class OnlineCallEngine private constructor(context: Context) {
     fun placeCall(to: String): String? {
         if (phase != Phase.IDLE) return "Already in a call"
         if (!OnlineAccount.isSignedIn(app)) return "Sign in to an online account first"
+        if (!ThinPipe.allowsCalls(OnlineMessaging.get(app).thinMode())) return "This connection is text-only — calls are off"
         resetCall()
         isCaller = true
         peerName = to

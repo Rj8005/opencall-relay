@@ -66,17 +66,20 @@ object OnlineMsg {
     fun textPlain(text: String): ByteArray = text.toByteArray(Charsets.UTF_8)
     fun textFrom(pt: ByteArray): String = String(pt, Charsets.UTF_8)
 
-    fun voicePlain(durationMs: Int, audio: ByteArray): ByteArray? {
+    const val VOICE_AAC_MP4 = 1      // AAC-LC in MP4 (audio/mp4) — normal voice notes
+    const val VOICE_OGG_OPUS = 2     // Opus 8 kbps in Ogg (audio/ogg; codecs=opus) — thin-pipe voice notes (A8.1)
+
+    fun voicePlain(durationMs: Int, audio: ByteArray, fmt: Int = VOICE_AAC_MP4): ByteArray? {
         if (audio.isEmpty() || audio.size > MAX_VOICE_BYTES) return null
-        return java.nio.ByteBuffer.allocate(5 + audio.size).put(1).putInt(durationMs).put(audio).array()
+        return java.nio.ByteBuffer.allocate(5 + audio.size).put(fmt.toByte()).putInt(durationMs).put(audio).array()
     }
 
-    class Voice(val durationMs: Int, val audio: ByteArray)
+    class Voice(val durationMs: Int, val audio: ByteArray, val fmt: Int = VOICE_AAC_MP4)
     fun voiceFrom(pt: ByteArray): Voice? {
-        if (pt.size < 6 || pt[0].toInt() != 1) return null
+        if (pt.size < 6 || pt[0].toInt() !in 1..2) return null
         val b = java.nio.ByteBuffer.wrap(pt); b.get()
         val dur = b.int
-        return Voice(dur, ByteArray(b.remaining()).also { b.get(it) })
+        return Voice(dur, ByteArray(b.remaining()).also { b.get(it) }, pt[0].toInt())
     }
 
     fun receiptPlain(msgId: String, state: String = "read"): ByteArray = JSONObject().put("id", msgId).put("state", state).toString().toByteArray()

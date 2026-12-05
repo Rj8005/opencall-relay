@@ -64,7 +64,9 @@ class OnlineMsgTest {
         assertEquals(12_345, v.durationMs); assertArrayEquals(audio, v.audio)
         assertNull(OnlineMsg.voicePlain(1, ByteArray(OnlineMsg.MAX_VOICE_BYTES + 1)))
         assertNull(OnlineMsg.voicePlain(1, ByteArray(0)))
-        assertNull(OnlineMsg.voiceFrom(byteArrayOf(2, 0, 0, 0, 0, 1)))
+        assertNull(OnlineMsg.voiceFrom(byteArrayOf(3, 0, 0, 0, 0, 1)))
+        val ogg = OnlineMsg.voiceFrom(OnlineMsg.voicePlain(900, audio, OnlineMsg.VOICE_OGG_OPUS)!!)!!
+        assertEquals(OnlineMsg.VOICE_OGG_OPUS, ogg.fmt); assertEquals(OnlineMsg.VOICE_AAC_MP4, v.fmt)
     }
 
     @Test fun `a max-size voice note still fits the 256 KB mailbox limit`() {
