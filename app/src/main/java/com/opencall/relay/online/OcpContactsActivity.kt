@@ -47,6 +47,7 @@ class OcpContactsActivity : Activity() {
         contacts.forEach { c ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 16, 0, 16) }
             row.addView(TextView(this).apply { text = (if (c.name.isNotEmpty()) c.name + "  " else "") + c.label; textSize = 16f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Button(this).apply { text = "Message"; setOnClickListener { startActivity(Intent(this@OcpContactsActivity, OnlineThreadActivity::class.java).putExtra(OnlineThreadActivity.EXTRA_PEER, c.ocp)) } })
             row.addView(Button(this).apply { text = "Call"; setOnClickListener { call(c) } })
             row.addView(Button(this).apply { text = "✕"; setOnClickListener { OcpContacts.remove(this@OcpContactsActivity, c.ocp); refresh() } })
             list.addView(row)

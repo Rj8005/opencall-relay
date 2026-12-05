@@ -155,6 +155,12 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- A3.1: one online conversation. -->
+        <activity
+            android:name=".online.OnlineThreadActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- A2.4: FCM data messages (kind=call|msg, id only). Active only when firebase.* values are configured. -->
         <service
             android:name=".push.OcpMessagingService"

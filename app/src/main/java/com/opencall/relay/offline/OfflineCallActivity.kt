@@ -2006,6 +2006,8 @@ class OfflineCallActivity : AppCompatActivity() {
 
         wifiDirect = WifiDirectManager(applicationContext)
         transportRegistry.register(wifiDirect) // PART 1.4
+        // A3.1: refresh the Messages tab when an online message arrives or changes state.
+        com.opencall.relay.online.OnlineMessageStore.get(applicationContext).addListener { runOnUiThread { if (messagesScreenView != null) refreshMessagesScreen() } }
         // PART 2.5: registered like any other transport so all()/get("optical")
         // see it — its start()/startDiscovery()/invite() are honest no-ops
         // (see OpticalTransport's own class doc), so registering it here is
@@ -3947,12 +3949,15 @@ class OfflineCallActivity : AppCompatActivity() {
     private fun refreshMessagesScreen() {
         if (!::messagesListBody.isInitialized) return
         messagesListBody.removeAllViews()
+        // A3.1: online threads sit beside the mesh threads (each opens its own screen).
+        val onlineRows = com.opencall.relay.online.OnlineThreadRows.build(this)
+        onlineRows.forEach { messagesListBody.addView(it) }
         val localId = mediaTransport?.localNodeId
         val threads = mutableListOf<Pair<Long, String>>()
         if (roster.any { it.nodeId != localId }) threads.add(MeshFrame.BROADCAST_ID to "Group")
         roster.forEach { m -> if (m.nodeId != localId) threads.add(m.nodeId to m.name) }
         if (threads.isEmpty()) {
-            messagesListBody.addView(buildEmptyState("💬", "No messages yet", "Join or start a group to message someone."))
+            if (onlineRows.isEmpty()) messagesListBody.addView(buildEmptyState("💬", "No messages yet", "Join or start a group to message someone."))
             return
         }
         threads.forEach { (key, name) -> messagesListBody.addView(buildThreadRow(key, name)) }

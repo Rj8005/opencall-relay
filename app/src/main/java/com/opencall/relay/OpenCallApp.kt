@@ -27,11 +27,12 @@ class OpenCallApp : Application() {
         com.opencall.relay.push.OcpFirebase.init(this)
         if (com.opencall.relay.online.OnlineAccount.isSignedIn(this)) com.opencall.relay.push.OcpFirebase.registerToken(this)
         val session = OnlineSession.get(this)
+        com.opencall.relay.online.OnlineMessaging.get(this)   // A3.1: starts listening for online messages
         session.start()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0
-            override fun onActivityStarted(a: Activity) { if (started++ == 0) session.setForeground(true) }
-            override fun onActivityStopped(a: Activity) { if (--started <= 0) { started = 0; session.setForeground(false) } }
+            override fun onActivityStarted(a: Activity) { if (started++ == 0) { session.setForeground(true); com.opencall.relay.online.OnlineSessionState.foreground = true } }
+            override fun onActivityStopped(a: Activity) { if (--started <= 0) { started = 0; session.setForeground(false); com.opencall.relay.online.OnlineSessionState.foreground = false } }
             override fun onActivityCreated(a: Activity, s: Bundle?) {}
             override fun onActivityResumed(a: Activity) {}
             override fun onActivityPaused(a: Activity) {}
