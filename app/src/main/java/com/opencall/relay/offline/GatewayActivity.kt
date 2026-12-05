@@ -52,6 +52,11 @@ class GatewayActivity : Activity() {
         root.addView(cap)
         root.addView(btn("Save cap") { settings.dailyCapMb = cap.text.toString().toIntOrNull() ?: 0; render() })
 
+        root.addView(tv("Bluetooth (iPhone / fallback)", 20f))
+        root.addView(tv("A group host also accepts Bluetooth clients. Use this on a phone that should join a Bluetooth host (an iPhone, or when Wi-Fi Direct is not available). Calls and video stay on Wi-Fi Direct."))
+        root.addView(btn("Join a Bluetooth host") { com.opencall.relay.ble.BleL2capTransport.get(this).startDiscovery() })
+        root.addView(btn("Stop Bluetooth join") { com.opencall.relay.ble.BleL2capTransport.get(this).stopDiscovery() })
+
         root.addView(tv("Twin groups", 20f))
         root.addView(tv("Link your group with another group so both can message each other. The two group admins exchange two codes in person."))
         if (!twins.isAdmin()) { root.addView(tv("Only a group admin (the phone that started the group) can create a link.")); return }

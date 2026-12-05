@@ -225,6 +225,8 @@ class MeshBleBeacon private constructor(context: Context) {
     @Volatile private var localNodeId: Long = 0L
     @Volatile private var sosActive = false
     @Volatile private var running = false
+    /** B7: whether this beacon is currently advertising (BleL2capTransport pauses it while it hosts). */
+    val isRunning: Boolean get() = running
     @Volatile private var canAdvertise = false
     // BUG (MAKE THE INVITE ACTUALLY TRANSMIT) FIX PART 4: this device's own
     // invite-target field — null when not currently hosting a createGroup

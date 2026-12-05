@@ -4391,9 +4391,19 @@ class OfflineMediaTransport(
         // roster/tree side effects, touching only this one redundant link.
         val existingLink = routingTable.get(peerId)
         if (existingLink != null && existingLink !== link) {
-            Log.w("OFFTRACE", "MESH: duplicate link for ${MeshFrame.hex(peerId)} — closing the redundant one")
-            handlePeerDisconnected(link, retryable = false)
-            return
+            val oldClass = existingLink.streams?.linkClass ?: com.opencall.relay.link.LinkClass.TCP
+            val newClass = link.streams?.linkClass ?: com.opencall.relay.link.LinkClass.TCP
+            if (com.opencall.relay.link.LinkPreference.preferNew(oldClass, newClass)) {
+                // A7.2: Wi-Fi Direct beats Bluetooth for the same peer. Swap quietly — this is not a departure (no rekey, no roster churn).
+                Log.d("OFFTRACE", "MESH: ${MeshFrame.hex(peerId)} now also reachable over Wi-Fi Direct — dropping its Bluetooth link")
+                disconnectedLinks.add(existingLink)
+                routingTable.remove(peerId)
+                existingLink.close()
+            } else {
+                Log.w("OFFTRACE", "MESH: duplicate link for ${MeshFrame.hex(peerId)} — closing the redundant one")
+                handlePeerDisconnected(link, retryable = false)
+                return
+            }
         }
 
         link.nodeId = peerId

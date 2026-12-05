@@ -6846,6 +6846,11 @@ class OfflineCallActivity : AppCompatActivity() {
             }
         }
         mediaTransport = transport
+        // B7: Bluetooth LE L2CAP is a mesh transport too — every link runs SecureLink, and connected links enter the SAME frame stack as TCP ones.
+        val bleTransport = com.opencall.relay.ble.BleL2capTransport.get(applicationContext)
+        bleTransport.streamsSink = { s, outbound -> mediaTransport?.adoptPeerStreams(s, outbound) ?: s.close() }
+        if (transportRegistry.get(bleTransport.id) == null) transportRegistry.register(bleTransport)
+        if (isLocalGroupOwner) try { bleTransport.startHosting(beaconWasRunning = transport.bleBeacon.isRunning) } catch (e: Exception) { Log.w("OFFTRACE", "BLE: host start failed ${e.javaClass.simpleName}") }
         // A1.1: no invite-target auto-join — it re-derived credentials from the
         // host nodeId. Joining now needs the host QR ("invite needs QR").
         // Both roles show the remote peer's camera on mediaRemoteView. Surface may
