@@ -605,6 +605,8 @@ class OfflineMediaTransport(
         const val TYPE_ATTACHMENT_META: Byte = 41
         const val TYPE_ATTACHMENT_REQUEST: Byte = 42
         const val TYPE_ATTACHMENT_DATA: Byte = 43
+        /** B4: sealed to one member's mesh key {groupId, epoch, key32}; plaintext frame type. */
+        const val TYPE_GROUP_KEY: Byte = 44
         const val ATTACHMENT_META_CARRY_EXPIRY_MINS = 24 * 60
         // Body cap shared by every fetch-gated kind (VOICE/IMAGE/DOCUMENT) —
         // must cover VOICE_NOTE_WORST_CASE_BYTES (120,000B) with margin AND
@@ -1767,19 +1769,22 @@ class OfflineMediaTransport(
         // dropped; the log is throttled to once per origin per minute.
         when (val result = meshSigner.verifyCarried(originId, finalDstId, innerType, inner, carrierId, hopCount)) {
             is MeshSigner.CarriedVerifyResult.Accepted -> {
-                if (isSosFamily && meshSosManager.checkAndRecordDuplicate(originId, innerType, result.innerPayload)) {
+                // B4: the signature covers the CIPHERTEXT (encrypt-then-sign); open it with the group key now.
+                val plainInner = decryptWith(originId, finalDstId, innerType, result.innerPayload)
+                    ?: run { logCarriedDrop(originId, innerType, "undecryptable"); return }
+                if (isSosFamily && meshSosManager.checkAndRecordDuplicate(originId, innerType, plainInner)) {
                     log("MESH: dropped duplicate carried inner type=$innerType from=${MeshFrame.hex(originId)}")
                     return
                 }
                 val syntheticHeader = MeshFrame.Header(
-                    MeshFrame.VERSION, originId, finalDstId, TTL_UNICAST, innerType, result.innerPayload.size
+                    MeshFrame.VERSION, originId, finalDstId, TTL_UNICAST, innerType, plainInner.size
                 )
                 // A3: for SOS the age comes from the SIGNED wire timestamp, never
                 // local receipt time — see MeshSosManager.handleSosFrame's
                 // carriedVerifiedAgeSec doc. Other types ignore the override.
                 val carriedAgeSec = (System.currentTimeMillis() / 1000L - result.signedTimestampSec).coerceAtLeast(0L)
                 dispatchLocal(
-                    syntheticHeader, result.innerPayload, isLive = false,
+                    syntheticHeader, plainInner, isLive = false,
                     carrierInfo = carrierId to hopCount,
                     carriedAgeSecOverride = if (isSosFamily) carriedAgeSec else null,
                     signedTsSec = result.signedTimestampSec
@@ -1795,8 +1800,82 @@ class OfflineMediaTransport(
     /** A1.3: the ORIGINAL signed wire payload (payload ‖ ts ‖ sig, signed for [dst]/[type]) to store in the
      *  carry queue — the receiver verifies it with MeshSigner.verifyCarried. */
     private fun signForCarry(dst: Long, type: Byte, payload: ByteArray): ByteArray =
-        meshSigner.signIfNeeded(dst, type, payload)
+        meshSigner.signIfNeeded(dst, type, encryptOutgoing(localNodeId, dst, type, payload))
 
+
+    // ── B4: group payload encryption ─────────────────────────────────────────
+    // See MeshCrypto for the format. Frames are encrypted BEFORE signing, so a relay verifies and forwards without ever
+    // holding a key; every local consumer decrypts after verification (routeFrame) or after verifyCarried (carried).
+    private val groupKeyVault: GroupKeyVault by lazy { GroupKeyVault.get(context) }
+    private val cryptoNanos = java.util.concurrent.atomic.AtomicLong(0)
+    private val cryptoFrames = java.util.concurrent.atomic.AtomicLong(0)
+    private val cryptoBytes = java.util.concurrent.atomic.AtomicLong(0)
+    private val cryptoDropped = java.util.concurrent.atomic.AtomicLong(0)
+    @Volatile private var cryptoLogAtMs = 0L
+
+    private fun noteCryptoCost(nanos: Long, bytes: Int) {
+        cryptoNanos.addAndGet(nanos); cryptoFrames.incrementAndGet(); cryptoBytes.addAndGet(bytes.toLong())
+        val now = System.currentTimeMillis()
+        if (now - cryptoLogAtMs < 60_000L) return
+        cryptoLogAtMs = now
+        val n = cryptoFrames.getAndSet(0); val ns = cryptoNanos.getAndSet(0); val by = cryptoBytes.getAndSet(0)
+        if (n > 0) Log.d("OFFTRACE", "CRYPTO: last minute frames=$n bytes=$by avg=${ns / n / 1000}us/frame dropped=${cryptoDropped.getAndSet(0)} media=${MeshCrypto.ENCRYPT_MEDIA}")
+    }
+
+    /** Encrypts [data] under the current group key when this frame type is encrypted and a key exists; else unchanged. */
+    private fun encryptOutgoing(srcId: Long, dst: Long, type: Byte, data: ByteArray): ByteArray {
+        val keys = groupKeyVault.current() ?: return data
+        if (!MeshCrypto.isEncryptedType(type.toInt())) return data
+        val t0 = System.nanoTime()
+        val out = keys.encrypt(MeshCrypto.aad(MeshFrame.VERSION.toInt(), srcId, dst, type.toInt()), data)
+        noteCryptoCost(System.nanoTime() - t0, data.size)
+        return out
+    }
+
+    /** Plaintext of a verified live frame, or null = drop (a keyed group never accepts an unencrypted frame of an encrypted type). */
+    private fun decryptIncoming(header: MeshFrame.Header, payload: ByteArray): ByteArray? =
+        decryptWith(header.srcId, header.dstId, header.type, payload)
+
+    private fun decryptWith(srcId: Long, dstId: Long, type: Byte, payload: ByteArray): ByteArray? {
+        val keys = groupKeyVault.current() ?: return payload          // unkeyed group: legacy plaintext
+        if (!MeshCrypto.isEncryptedType(type.toInt())) return payload
+        val t0 = System.nanoTime()
+        val plain = keys.decrypt(MeshCrypto.aad(MeshFrame.VERSION.toInt(), srcId, dstId, type.toInt()), payload, System.currentTimeMillis())
+        noteCryptoCost(System.nanoTime() - t0, payload.size)
+        if (plain == null) {
+            cryptoDropped.incrementAndGet()
+            logPerSrcThrottled(srcId) { "MESH: dropped undecryptable type=$type from=${MeshFrame.hex(srcId)} (wrong epoch or not our group)" }
+        }
+        return plain
+    }
+
+    /** GROUP_KEY (44): sealed to OUR mesh key. Installed only if the verified sender is the group's admin. */
+    private fun handleGroupKeyFrame(header: MeshFrame.Header, payload: ByteArray) {
+        if (header.dstId != localNodeId) return
+        val plain = MeshCrypto.open(payload, OfflineIdentity.publicKeyBytes(context)) { eph -> OfflineIdentity.x25519SharedWithX25519Pub(context, eph) } ?: run {
+            logW("MESH: GROUP_KEY from ${MeshFrame.hex(header.srcId)} could not be opened"); return
+        }
+        val msg = MeshCrypto.decodeGroupKey(plain) ?: return
+        if (groupKeyVault.onGroupKeyFrame(header.srcId, msg)) log("MESH: group key epoch=${msg.epoch} installed from admin ${MeshFrame.hex(header.srcId)}")
+        else logW("MESH: ignored GROUP_KEY from ${MeshFrame.hex(header.srcId)} (not the admin, stale epoch, or a different group)")
+    }
+
+    /** Admin only: seal the CURRENT group key to [peerId]'s mesh key and send it. */
+    private fun sendGroupKeyTo(peerId: Long) {
+        val keys = groupKeyVault.current() ?: return
+        if (keys.adminNodeId != localNodeId || peerId == localNodeId) return
+        val pub = routingTable.pubkeyFor(peerId) ?: return
+        val sealed = MeshCrypto.seal(MeshCrypto.encodeGroupKey(MeshCrypto.GroupKeyMsg(keys.groupId, keys.epoch, keys.currentKey())), pub)
+        writeFrame(peerId, TYPE_GROUP_KEY, sealed)
+    }
+
+    /** A4.3: a member left or was removed — epoch+1 to everyone who remains. The old epoch stays valid for 60 s. */
+    private fun rekeyAfterDeparture(leftId: Long) {
+        if (!groupKeyVault.isAdmin(localNodeId)) return
+        val msg = groupKeyVault.rekey() ?: return
+        log("MESH: rekey epoch=${msg.epoch} after ${MeshFrame.hex(leftId)} left")
+        routingTable.roster().forEach { m -> if (m.nodeId != leftId) sendGroupKeyTo(m.nodeId) }
+    }
     /** A1.3: at most one drop line per origin per minute. */
     private val carriedDropLog = PerKeyThrottle(60_000L)
 
@@ -3727,6 +3806,7 @@ class OfflineMediaTransport(
             // group call, same as an explicit TYPE_CALL_LEAVE would — otherwise a
             // dropped participant would linger in the authoritative set forever.
             if (isGroupOwner && groupCall != null) removeGroupCallParticipant(hadId)
+            rekeyAfterDeparture(hadId)   // B4: no-op unless this phone is the group admin
             if (isGroupOwner) broadcastRoster()
             if (isGroupOwner) maybeRebuildTree("leave")
         }
@@ -3837,7 +3917,7 @@ class OfflineMediaTransport(
         // this is never asked to forge a signature for another device's id.
         // A1.9: [preSigned] = the exact signed bytes the caller also stores in the carry queue, so the live and
         // carried copies share one timestamp+signature (and therefore one dedupe key).
-        val signedData = preSigned ?: meshSigner.signIfNeeded(dst, type, data)
+        val signedData = preSigned ?: meshSigner.signIfNeeded(dst, type, encryptOutgoing(srcId, dst, type, data))
         // OCP PHASE 3.1/3.2: this device's OWN media origination — capture
         // the timestamp exactly here, as close to "just produced" as this
         // pipeline gets (mic-read/encode -> writeFrame with nothing queued
@@ -4176,6 +4256,7 @@ class OfflineMediaTransport(
         // target's end, so a peer that already saw a given message via some
         // other path never gets re-processed for it.
         carrier.offerTo(peerId)
+        sendGroupKeyTo(peerId)   // B4: admin hands the group key to every newly resolved member (no-op for non-admins)
         if (isGroupOwner) {
             log("MESH: GO accepted peer ${MeshFrame.hex(peerId)}, group size ${routingTable.size()}")
             broadcastRoster()
@@ -4928,6 +5009,9 @@ class OfflineMediaTransport(
         }
         val rHeader = resolved.header
         val rPayload = resolved.payload
+        // B4: [rPayload] stays the on-wire bytes (forwarding is byte-for-byte, a relay needs no key); every LOCAL consumer
+        // below — dedupe, SUBSCRIBE, dispatch — works on [plain]. A frame we cannot decrypt is dropped.
+        val plain = decryptIncoming(rHeader, rPayload) ?: return
 
         // PHASE 5A/5BC dedupe hook — meshSosManager.isSosFindType is the single
         // source of truth for this scope: TYPE_SOS (20) / TYPE_FIND_REQ (21) /
@@ -4936,16 +5020,16 @@ class OfflineMediaTransport(
         // other type (1-19, including every media/group-call type) this whole
         // block is skipped and routing below runs exactly as it always has.
         if (meshSosManager.isSosFindType(rHeader.type) &&
-            meshSosManager.checkAndRecordDuplicate(rHeader.srcId, rHeader.type, rPayload)
+            meshSosManager.checkAndRecordDuplicate(rHeader.srcId, rHeader.type, plain)
         ) {
-            val seq = MeshLocation.decode(rPayload)?.msgSeq
+            val seq = MeshLocation.decode(plain)?.msgSeq
             logPerSrcThrottled(rHeader.srcId) { "MESH: dropped duplicate type=${rHeader.type} from=${MeshFrame.hex(rHeader.srcId)} seq=$seq" }
             return
         }
         // PHASE 6 TRACK A: MeshCarrier owns a SEPARATE dedupe cache keyed on
         // msgId, not (srcId,type,seq) — see MeshCarrier's class doc for why this
         // must not share meshSosManager's cache/scope.
-        if (carrier.isCarrierType(rHeader.type) && carrier.checkAndRecordDuplicate(rPayload)) {
+        if (carrier.isCarrierType(rHeader.type) && carrier.checkAndRecordDuplicate(plain)) {
             logPerSrcThrottled(rHeader.srcId) { "MESH: dropped duplicate carried msgId from=${MeshFrame.hex(rHeader.srcId)}" }
             return
         }
@@ -4964,7 +5048,7 @@ class OfflineMediaTransport(
         // cached for later replay. See MeshSigner.verifyCarried, which needs
         // that trailer to authenticate a carried SOS before it can alarm.
         if (rHeader.type == TYPE_SOS) {
-            meshSosManager.cacheForCarry(rHeader.srcId, payload)
+            meshSosManager.cacheForCarry(rHeader.srcId, payload, plain)
         }
         // PHASE 8 TRACK C2: one-hop only (dst=this device's immediate
         // uplink, see maybeSendVideoSubscription) — handled directly against
@@ -4974,7 +5058,7 @@ class OfflineMediaTransport(
         // further; a subscription only ever describes what its IMMEDIATE
         // sender wants from THIS device.
         if (rHeader.type == TYPE_SUBSCRIBE) {
-            handleSubscribeFrame(fromLink, rPayload)
+            handleSubscribeFrame(fromLink, plain)
             return
         }
         // PHASE 6 TRACK B1: someone is trying to reach us — beacon mode (if
@@ -4985,11 +5069,11 @@ class OfflineMediaTransport(
         when {
             rHeader.dstId == localNodeId -> {
                 logIfRelayed(rHeader, fromLink)
-                dispatchLocal(rHeader, rPayload, signedTsSec = signedTsSec)
+                dispatchLocal(rHeader, plain, signedTsSec = signedTsSec)
             }
             rHeader.dstId == MeshFrame.BROADCAST_ID -> {
                 logIfRelayed(rHeader, fromLink)
-                dispatchLocal(rHeader, rPayload, signedTsSec = signedTsSec)
+                dispatchLocal(rHeader, plain, signedTsSec = signedTsSec)
                 // PHASE 8 STEP 3: TYPE_AUDIO stops being relayed raw once
                 // GO-mixing has taken over for this call — tickGoMix's own
                 // unicast distribution replaces it entirely. Every other
@@ -5571,6 +5655,7 @@ class OfflineMediaTransport(
             TYPE_FIND_RESP -> meshSosManager.handleFindResponseFrame(header, payload)
             TYPE_POSITION -> meshSosManager.handlePositionFrame(header, payload)
             TYPE_SOS_ACK -> meshSosManager.handleSosAckFrame(header)
+            TYPE_GROUP_KEY -> handleGroupKeyFrame(header, payload)
             TYPE_STORE_FWD -> carrier.handleStoreFwdFrame(header, payload)
             TYPE_SF_ACK -> carrier.handleAckFrame(header, payload)
             TYPE_GO_HEARTBEAT -> meshElection.handleGoHeartbeat(header)
@@ -5888,10 +5973,11 @@ class OfflineMediaTransport(
             TYPE_CALL_INVITE, TYPE_CALL_ACCEPT, TYPE_CALL_LEAVE, TYPE_VAD, TYPE_SPEAKER, TYPE_PARTICIPANTS,
             TYPE_CAM, TYPE_CAM_DENIED ->
                 MAX_CONTROL_PAYLOAD_BYTES
-            TYPE_STORE_FWD -> MAX_STORE_FWD_PAYLOAD_BYTES
+            TYPE_STORE_FWD -> MAX_STORE_FWD_PAYLOAD_BYTES + MeshCrypto.OVERHEAD   // B4: the carried inner is itself encrypted
             else -> MAX_CONTROL_PAYLOAD_BYTES
         }
-        return if (MeshSigner.isSignedType(type)) base + MeshSigner.SIGNATURE_TRAILER_BYTES else base
+        val enc = if (MeshCrypto.isEncryptedType(type.toInt())) MeshCrypto.OVERHEAD else 0   // B4: nonce + tag
+        return if (MeshSigner.isSignedType(type)) base + enc + MeshSigner.SIGNATURE_TRAILER_BYTES else base + enc
     }
 
     /** Discards exactly `n` bytes so a dropped (ttl/oversized) frame's payload

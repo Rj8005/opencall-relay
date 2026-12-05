@@ -483,8 +483,8 @@ class MeshSosManager(
      *  OfflineMediaTransport.dispatchCarriedInner, which calls dispatchLocal
      *  directly and never routeFrame) doesn't re-queue itself —
      *  MeshCarrier.handleStoreFwdFrame already becomes a mule for that case. */
-    fun cacheForCarry(srcId: Long, payload: ByteArray) {
-        val loc = MeshLocation.decode(payload) ?: return
+    fun cacheForCarry(srcId: Long, payload: ByteArray, plain: ByteArray = payload) {
+        val loc = MeshLocation.decode(plain) ?: return   // B4: [payload] is the on-wire (encrypted) bytes; the CLEAR check needs the plaintext
         if (loc.message != CLEAR_MESSAGE) {
             val msgId = sosMsgIdBySender.getOrPut(srcId) { MeshCarrier.newMsgId() }
             // BUG 1 FIX 1: see broadcastSos's identical change — this is the

@@ -139,6 +139,18 @@ object OfflineIdentity {
         return shared
     }
 
+    /** B4: ECDH of THIS device's mesh X25519 scalar with an ALREADY-X25519 public key (an ephemeral key from a sealed
+     *  box addressed to our Ed25519 mesh key — see [MeshCrypto.open]). Only the shared secret leaves this function. */
+    fun x25519SharedWithX25519Pub(context: Context, otherX25519Pub: ByteArray): ByteArray {
+        val id = identity(context)
+        val myScalar = X25519Bridge.privateScalarFrom(id.private.encoded)
+        val shared = ByteArray(32)
+        org.bouncycastle.crypto.agreement.X25519Agreement().apply {
+            init(org.bouncycastle.crypto.params.X25519PrivateKeyParameters(myScalar, 0))
+        }.calculateAgreement(org.bouncycastle.crypto.params.X25519PublicKeyParameters(otherX25519Pub, 0), shared, 0)
+        return shared
+    }
+
     // ── PHASE 7A STEP 5: signed display name ────────────────────────────────
     // A user-chosen name, not the raw Wi-Fi Direct/Build.MODEL device name —
     // it travels inside the SIGNED material of HELLO/ROSTER (see MeshSigner),

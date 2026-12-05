@@ -351,7 +351,11 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             displayName: String,
             shortNodeIdHex: String,
             protocolVersion: String,
-            waitingForShortId: String?
+            waitingForShortId: String?,
+            /** A4.4: this phone's mesh Ed25519 pubkey (base64url) so a host can seal an invite to it. */
+            pk: String? = null,
+            /** A4.4: base64 sealed box (see GroupInvite) for the phone named by [waitingForShortId]. */
+            inv: String? = null
         ): Map<String, String> = buildMap {
             // A1.1: group credentials (ss/pw) are never published — DNS-SD
             // TXT is broadcast in the clear. Joiners get them from the QR only.
@@ -359,6 +363,11 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             put("id", shortNodeIdHex)
             put("v", protocolVersion)
             if (waitingForShortId != null) put("gp", waitingForShortId)
+            if (pk != null) put("pk", pk)
+            if (inv != null) {
+                val parts = GroupInvite.splitForTxt(inv)   // A4.4: TXT entries are capped at 255 bytes
+                put("inv", parts[0]); if (parts.size > 1) put("inv2", parts[1])
+            }
         }
     }
 
@@ -733,6 +742,8 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
         shortNodeIdHex: String,
         protocolVersion: String,
         waitingForShortId: String? = null,
+        pk: String? = null,
+        inv: String? = null,
         onResult: ((Boolean) -> Unit)? = null
     ) {
         val ch = channel
@@ -752,7 +763,7 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             onResult?.invoke(false)
             return
         }
-        val record = buildDnsSdRecord(displayName, shortNodeIdHex, protocolVersion, waitingForShortId)
+        val record = buildDnsSdRecord(displayName, shortNodeIdHex, protocolVersion, waitingForShortId, pk, inv)
         val info = WifiP2pDnsSdServiceInfo.newInstance(DNSSD_INSTANCE_NAME, DNSSD_SERVICE_TYPE, record)
         logCall("clearLocalServices", "registerLocalService")
         manager.clearLocalServices(ch, object : WifiP2pManager.ActionListener {

@@ -336,7 +336,9 @@ class OfflineCallActivity : AppCompatActivity() {
             val name: String,
             val groupId: String,
             val ss: String? = null,
-            val pw: String? = null
+            val pw: String? = null,
+            val epoch: Int = 0,
+            val groupKeyB64: String? = null
         )
 
         // PART "WHY THE QR JOIN FAILS" C3: one function used to emit BOTH a
@@ -354,7 +356,7 @@ class OfflineCallActivity : AppCompatActivity() {
          *  this with missing credentials short of passing the string
          *  literal "" (see [showHostQrScreen]/[hasValidHostCredentials],
          *  the runtime gate that stops precisely that). */
-        fun encodeHostingQrPayload(nodeIdHex: String, pubkeyB64: String, name: String, groupId: String, ss: String, pw: String): String =
+        fun encodeHostingQrPayload(nodeIdHex: String, pubkeyB64: String, name: String, groupId: String, ss: String, pw: String, epoch: Int = 0, groupKeyB64: String = ""): String =
             org.json.JSONObject().apply {
                 put("v", QR_PROTOCOL_VERSION)
                 put("nodeId", nodeIdHex)
@@ -363,6 +365,7 @@ class OfflineCallActivity : AppCompatActivity() {
                 put("groupId", groupId)
                 put("ss", ss)
                 put("pw", pw)
+                if (groupKeyB64.isNotEmpty()) { put("ep", epoch); put("gk", groupKeyB64) }   // B4: the group key rides ONLY the host QR
             }.toString()
 
         /** Pure identity, no group — the "Show QR code" pairing-only flow
@@ -417,7 +420,7 @@ class OfflineCallActivity : AppCompatActivity() {
                 val groupId = json.optString("groupId", "")
                 val ss = if (json.has("ss")) json.getString("ss") else null
                 val pw = if (json.has("pw")) json.getString("pw") else null
-                QrInvitePayload(version, nodeId, pubkeyB64, name, groupId, ss, pw)
+                QrInvitePayload(version, nodeId, pubkeyB64, name, groupId, ss, pw, json.optInt("ep", 0), json.optString("gk", "").ifEmpty { null })
             }
         } catch (e: Exception) {
             Log.w("OFFTRACE", "QR: decode failed reason=${e.javaClass.simpleName}:${e.message}")
@@ -1555,17 +1558,80 @@ class OfflineCallActivity : AppCompatActivity() {
      *  defensively) can't retry twice. */
     private fun onConnectDeadlineFired(peerTag: String) {
         val nodeId = pendingInviteTargetNodeId ?: return
+        val device = pendingInviteTargetDevice
         if (MeshFrame.hex(nodeId) != peerTag) return
         pendingInviteTargetNodeId = null
         pendingInviteTargetDevice = null
-        // A1.1: the createGroup fallback is gone — it needed a passphrase
-        // both phones could derive from nodeIds (and publish over TXT/BLE),
-        // which is exactly what made the group joinable by anyone nearby.
-        // No channel here is encrypted to the invitee, so the only way to
-        // hand over credentials is the host QR. sendWifiInvite's own
-        // connect() callback marks the row FAILED right after this deadline.
+        // A4.4: the primary connect() got nowhere. If the invitee advertised its mesh key (DNS-SD pk) we can hand it the
+        // credentials in a sealed box only IT can open — the encrypted tap-invite. Otherwise (an older build) the only
+        // way left is the host QR.
+        if (device != null && !isSyntheticKey(nodeId) && !isAddressKey(nodeId) && attemptEncryptedInvite(nodeId, device)) {
+            connectFallbackInProgressForNodeId = nodeId
+            logInvitePath("encrypted-invite", peerTag, transmitted = false, reason = "connect-deadline")
+            return
+        }
         logInvitePath("invite-needs-qr", peerTag, transmitted = false, reason = "connect-deadline")
-        Log.d("OFFTRACE", "INVITE: invite needs QR peer=$peerTag")
+        Log.d("OFFTRACE", "INVITE: invite needs QR peer=$peerTag (no invitee key advertised)")
+    }
+
+    // ── A4.4: encrypted tap-invite ───────────────────────────────────────────
+    // Invitee side advertises `pk` (its mesh Ed25519 key) in DNS-SD TXT. The host seals {ssid, passphrase, groupId,
+    // epoch, groupKey} to that key, signs it with its own mesh key, and publishes it as `inv` next to `gp` (the invitee's
+    // short id). Only the invitee can open it; it also learns WHO invited it and refuses a forged host.
+    private val dnsSdPkByAddress = mutableMapOf<String, ByteArray>()
+    private var pendingInviteTxt: String? = null
+    private val inviteOpened = mutableSetOf<Int>()
+
+    private fun attemptEncryptedInvite(targetNodeId: Long, targetDevice: WifiP2pDevice): Boolean {
+        val pk = dnsSdPkByAddress[targetDevice.deviceAddress] ?: return false
+        val vault = GroupKeyVault.get(applicationContext)
+        val localId = nodeIdBytesToLong(OfflineIdentity.nodeId(applicationContext))
+        val keys = vault.current()?.takeIf { it.adminNodeId == localId } ?: vault.createGroup(localId)
+        val ssid = WifiDirectManager.deriveHostNetworkName(localId)
+        val pass = WifiDirectManager.generateGroupPassphrase()
+        val invite = GroupInvite.Invite(OfflineIdentity.publicKeyBytes(applicationContext), ssid, pass, keys.groupId, keys.epoch, keys.currentKey())
+        val txt = try {
+            GroupInvite.toTxt(GroupInvite.seal(invite, pk) { OfflineIdentity.sign(applicationContext, it) })
+        } catch (e: Exception) { return false }
+        if (!GroupInvite.fitsTxt(txt)) return false
+        pendingInviteTxt = txt
+        connectRequested = true
+        formedAtLeastOnceThisAttempt = false
+        startWaitingForExplicitJoin(targetNodeId, targetDevice.deviceAddress)
+        val peerTag = MeshFrame.hex(targetNodeId)
+        wifiDirect.host(peerTag, ssid, pass) { ok ->
+            runOnUiThread {
+                connectFallbackInProgressForNodeId = null
+                if (!ok) {
+                    connectRequested = false
+                    stopWaitingForExplicitJoin()
+                    val d = nearbyDevices[targetNodeId] ?: return@runOnUiThread
+                    d.inviteStatus = InviteStatus.FAILED
+                    d.failReason = "connect failed"
+                    notifyNearbyAdaptersChanged()
+                }
+            }
+        }
+        return true
+    }
+
+    /** Invitee side: a TXT record carrying `inv` addressed to our short id. Opens it, installs the group key, joins. */
+    private fun handleInviteTxt(hostAddress: String, invTxt: String) {
+        if (isLocalGroupOwner || connectRequested) return
+        if (!inviteOpened.add(invTxt.hashCode())) return
+        val sealed = GroupInvite.fromTxt(invTxt) ?: return
+        val inv = GroupInvite.open(sealed, OfflineIdentity.publicKeyBytes(applicationContext)) { eph ->
+            OfflineIdentity.x25519SharedWithX25519Pub(applicationContext, eph)
+        } ?: run { Log.w("OFFTRACE", "INVITE: inv from $hostAddress could not be opened (not for us, or forged)"); return }
+        if (inv.groupId != GroupKeyVault.groupIdFor(inv.hostNodeId) || !GroupKeyVault.get(applicationContext).join(inv.groupId, inv.epoch, inv.key)) return
+        val device = nearbyDevices.values.firstOrNull { it.wifiDevice?.deviceAddress == hostAddress }?.wifiDevice ?: WifiP2pDevice()
+        Log.d("OFFTRACE", "INVITE: encrypted invite from ${MeshFrame.hex(inv.hostNodeId)} — joining")
+        connectRequested = true
+        formedAtLeastOnceThisAttempt = false
+        wifiDirect.connect(device, MeshFrame.hex(inv.hostNodeId), inv.ssid, inv.passphrase) { ok ->
+            runOnUiThread { if (!ok) connectRequested = false }
+        }
+        Toast.makeText(this, "Joining…", Toast.LENGTH_SHORT).show()
     }
 
     // OCP CONNECT REBUILD PART 3: the target this device is currently
@@ -1646,6 +1712,7 @@ class OfflineCallActivity : AppCompatActivity() {
         groupWaitingForPeerAddress = null
         groupWaitingForShortId = null
         mediaTransport?.bleBeacon?.setInviteTarget(null)
+        pendingInviteTxt = null   // A4.4: stop advertising the sealed invite as soon as the wait ends
         registerDnsSdLocalService()
     }
 
@@ -2092,6 +2159,12 @@ class OfflineCallActivity : AppCompatActivity() {
                     refreshNearbyOverlayIfVisible()
                 }
             }
+            // A4.4: remember each peer's advertised mesh key (to seal an invite to it) and open an invite addressed to us.
+            record["pk"]?.let { v -> GroupInvite.pkFromTxt(v)?.let { dnsSdPkByAddress[address] = it } }
+            val inv = GroupInvite.joinFromTxt(record["inv"], record["inv2"])
+            if (inv != null && record["gp"] == MeshFrame.hex(nodeIdBytesToLong(OfflineIdentity.nodeId(applicationContext))).takeLast(6)) {
+                runOnUiThread { handleInviteTxt(address, inv) }
+            }
             // A1.1: a "gp" signal no longer triggers an auto-join — there are no
             // published credentials to join with (invite needs QR).
         }
@@ -2198,7 +2271,7 @@ class OfflineCallActivity : AppCompatActivity() {
         // different, transport-owned concept, not exposed through MeshTransport).
         wifiDirect.registerLocalService(
             name, shortNodeIdHex, MeshFrame.VERSION.toString(),
-            waitingForShortId
+            waitingForShortId, GroupInvite.pkToTxt(OfflineIdentity.publicKeyBytes(applicationContext)), pendingInviteTxt
         )
     }
 
@@ -4199,6 +4272,7 @@ class OfflineCallActivity : AppCompatActivity() {
         val myNodeId = localNodeId()
         val networkName = WifiDirectManager.deriveHostNetworkName(myNodeId)
         val passphrase = WifiDirectManager.generateGroupPassphrase()
+        GroupKeyVault.get(applicationContext).createGroup(myNodeId)   // B4: this phone is the new group's admin (epoch 1)
         wifiDirect.host("start-group", networkName, passphrase) { ok ->
             runOnUiThread {
                 if (ok) {
@@ -4358,8 +4432,10 @@ class OfflineCallActivity : AppCompatActivity() {
         val nodeIdHex = MeshFrame.hex(localNodeId())
         val pubkeyB64 = android.util.Base64.encodeToString(OfflineIdentity.publicKeyBytes(applicationContext), android.util.Base64.NO_WRAP)
         val name = OfflineIdentity.displayName(applicationContext)
-        val content = encodeHostingQrPayload(nodeIdHex, pubkeyB64, name, nodeIdHex, networkName, passphrase)
-        Log.d("OFFTRACE", "QR: generated payload=$content")
+        // B4: this phone is the group's admin; the group key rides ONLY this QR (and later GROUP_KEY frames).
+        val gk = GroupKeyVault.get(applicationContext).current()?.takeIf { it.adminNodeId == localNodeId() }
+        val content = encodeHostingQrPayload(nodeIdHex, pubkeyB64, name, nodeIdHex, networkName, passphrase, gk?.epoch ?: 0, gk?.let { android.util.Base64.encodeToString(it.currentKey(), android.util.Base64.NO_WRAP) } ?: "")
+        Log.d("OFFTRACE", "QR: generated payload len=${content.length} groupKey=${gk != null}")   // never log the payload: it holds the passphrase and the group key
         val qrVersionForLog = try {
             com.google.zxing.qrcode.encoder.Encoder.encode(content, com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M, java.util.Hashtable(hints)).version.versionNumber
         } catch (e: Exception) {
@@ -4890,7 +4966,12 @@ class OfflineCallActivity : AppCompatActivity() {
                         "viaDiscovery=${discoveredDevice != null}"
                 )
                 // B5
-                Log.d("OFFTRACE", "QR: join ss=${parsed.ss} pwLen=${parsed.pw?.length} path=explicit")
+                Log.d("OFFTRACE", "QR: join ss=${parsed.ss} pwLen=${parsed.pw?.length} path=explicit groupKey=${parsed.groupKeyB64 != null}")
+                // B4: the group key comes in the QR; a GROUP_KEY frame from this host may also replace an older group.
+                GroupKeyVault.get(applicationContext).openSwitchWindow()
+                parsed.groupKeyB64?.let { k ->
+                    try { GroupKeyVault.get(applicationContext).join(GroupKeyVault.groupIdFor(nodeId), parsed.epoch.coerceAtLeast(1), android.util.Base64.decode(k, android.util.Base64.NO_WRAP)) } catch (_: Exception) {}
+                }
                 wifiDirect.connect(discoveredDevice ?: WifiP2pDevice(), MeshFrame.hex(nodeId), parsed.ss, parsed.pw) { ok ->
                     runOnUiThread { if (!ok) connectRequested = false }
                 }
@@ -6552,6 +6633,7 @@ class OfflineCallActivity : AppCompatActivity() {
         // first would BindException the new one's accept loop into never starting,
         // silently orphaning new joins on a transport nobody's UI is listening to.
         OfflineMediaTransport.stopOrphanedInstance()
+        GroupKeyVault.get(applicationContext).openSwitchWindow()   // B4: a group just formed — its admin may replace an older group's key
         val transport = OfflineMediaTransport(
             applicationContext,
             info.isGroupOwner,

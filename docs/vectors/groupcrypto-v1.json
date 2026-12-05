@@ -1,0 +1,65 @@
+{
+  "schema": "ocp-groupcrypto-vectors/1",
+  "generatedBy": "app/src/test/java/com/opencall/relay/vectors/GroupCryptoVectorsTest.kt",
+  "algorithm": "ChaCha20-Poly1305 (RFC 8439), 12-byte random nonce prefixed to the output, 16-byte tag appended",
+  "aad": "ver(1) || srcId(8 BE) || dstId(8 BE) || normalizedType(1); no ttl, no length; normalize 37->2 38->3 39->1 40->2",
+  "plaintextTypes": [
+    7,
+    44,
+    45,
+    46
+  ],
+  "overheadBytes": 28,
+  "groupKeyHex": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
+  "vectors": [
+    {
+      "name": "CHAT broadcast",
+      "type": 4,
+      "srcId": "1234605616436508552",
+      "dstId": "-1",
+      "aadHex": "031122334455667788ffffffffffffffff04",
+      "nonceHex": "000102030405060708090a0b",
+      "plaintextHex": "68656c6c6f206d657368",
+      "blobHex": "000102030405060708090a0b2760f69f3d13ed2be43f853a77964347240baa0aa786553d5c53"
+    },
+    {
+      "name": "PHRASE unicast",
+      "type": 35,
+      "srcId": "1234605616436508552",
+      "dstId": "72623859790382856",
+      "aadHex": "031122334455667788010203040506070823",
+      "nonceHex": "101112131415161718191a1b",
+      "plaintextHex": "0300000009",
+      "blobHex": "101112131415161718191a1b7b24973769cadd537b70bdd02339dda35731fd85f9"
+    },
+    {
+      "name": "FRAME_TS (relay-renamed video; AAD uses canonical type 2)",
+      "type": 37,
+      "srcId": "1234605616436508552",
+      "dstId": "-1",
+      "aadHex": "031122334455667788ffffffffffffffff02",
+      "nonceHex": "202122232425262728292a2b",
+      "plaintextHex": "000102030405060708090a0b0c0d0e0f1011121314151617",
+      "blobHex": "202122232425262728292a2b6bc9454b720ab5fbf7469b1203a71aabeb3a6bfe338484863d34c89b9cc26f6262f091c6bef52718"
+    },
+    {
+      "name": "empty payload",
+      "type": 5,
+      "srcId": "1234605616436508552",
+      "dstId": "72623859790382856",
+      "aadHex": "031122334455667788010203040506070805",
+      "nonceHex": "303132333435363738393a3b",
+      "plaintextHex": "",
+      "blobHex": "303132333435363738393a3b17f4a8687287f0017cdcae0ae6c28044"
+    }
+  ],
+  "rekey": {
+    "graceMs": 60000,
+    "oldKeyHex": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
+    "newKeyHex": "5555555555555555555555555555555555555555555555555555555555555555",
+    "epochFrom": 1,
+    "epochTo": 2,
+    "inFlightBlobHex": "77777777777777777777777717b35b814691305dc39a8edb3e87c2b4be0df8dd99c7ebdcc5",
+    "note": "a frame encrypted under epoch 1 still opens until 60 s after the epoch 2 key is installed"
+  }
+}
