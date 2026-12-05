@@ -52,6 +52,13 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
 
         /** Pure: the URL Tab 1 loads. No query string, so no name or phone number ever leaves the device in it. */
         fun loadUrl(): String = HOME_URL
+
+        /** True only for pages on exactly the https://opencall.space origin. */
+        fun isDialTarget(url: String?): Boolean {
+            if (url == null) return false
+            val u = url.lowercase()
+            return u == "https://opencall.space" || u.startsWith("https://opencall.space/") || u.startsWith("https://opencall.space?") || u.startsWith("https://opencall.space#")
+        }
     }
 
     // PART 2B: set by [resolveLoadUrl] on every (re)load — whether the URL
@@ -302,6 +309,18 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
             return true
         }
         return false
+    }
+
+    /** A2.5: asks the opencall.space page to dial [number] with its own JsSIP (`window.ocpDial(number)`). The call is
+     *  made ONLY while the WebView is showing https://opencall.space — any other origin (a redirect, an injected
+     *  navigation) gets nothing. There is no native-to-page bridge object: this is one evaluateJavascript with the
+     *  number embedded as a JSON string, never the other way round. Returns false when not possible right now. */
+    fun dial(number: String): Boolean {
+        val wv = webViewRef ?: return false
+        if (!isDialTarget(wv.url)) return false
+        if (!number.matches(Regex("^[0-9+*#() -]{1,32}$"))) return false
+        wv.evaluateJavascript("(typeof window.ocpDial==='function')?window.ocpDial(" + org.json.JSONObject.quote(number) + "):false", null)
+        return true
     }
 
     fun reload() {

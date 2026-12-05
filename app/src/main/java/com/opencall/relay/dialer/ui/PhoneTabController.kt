@@ -2,7 +2,6 @@ package com.opencall.relay.dialer.ui
 
 import android.content.Context
 import android.content.Intent
-import android.telecom.PhoneAccountHandle
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -15,7 +14,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.opencall.relay.R
 import com.opencall.relay.dialer.data.ContactsRepository
-import com.opencall.relay.dialer.data.LocalOcpDirectory
 import com.opencall.relay.dialer.data.OcpAccountRef
 import com.opencall.relay.dialer.role.DialerPermissions
 import com.opencall.relay.dialer.role.DialerRoleExplainerActivity
@@ -24,7 +22,6 @@ import com.opencall.relay.dialer.role.DialerRoleStateMachine
 import com.opencall.relay.dialer.route.CallRoute
 import com.opencall.relay.dialer.route.CallRouteRegistry
 import com.opencall.relay.dialer.route.CallTarget
-import com.opencall.relay.dialer.route.SimCallRoute
 import com.opencall.relay.dialer.telecom.EmergencyCallGuard
 
 /**
@@ -54,8 +51,8 @@ class PhoneTabController(
     private var innerTab = InnerTab.KEYPAD
 
     private val registry = CallRouteRegistry()
-    private val simRoute = SimCallRoute(activity.applicationContext)
-    private val ocpRoute = com.opencall.relay.dialer.route.OcpCallRoute()
+    private val pstnRoute = com.opencall.relay.dialer.route.OcpPstnRoute { n -> com.opencall.relay.international.PhoneDialRequests.request(n) }
+    private val ocpRoute = com.opencall.relay.dialer.route.OcpCallRoute(com.opencall.relay.online.OnlineCallPlacerImpl(activity.applicationContext))
 
     private lateinit var dialDisplay: TextView
     private lateinit var t9ResultsList: LinearLayout
@@ -63,8 +60,7 @@ class PhoneTabController(
 
     // PART 3.2: resolved lazily, once, the first time Contacts is opened —
     // never blocks render(); an empty map (all-SIM) until/unless it resolves.
-    private var ocpMatches: Map<String, OcpAccountRef> = emptyMap()
-    private var ocpLookupStarted = false
+    private val ocpMatches: Map<String, OcpAccountRef> = emptyMap()   // A2.6: no number-based OCP matching
 
     // Default-dialer role: the banner shown while this app does NOT hold the
     // role, and the state machine that labels each change (Granted/Denied/
@@ -78,8 +74,8 @@ class PhoneTabController(
     private var roleBanner: TextView? = null
 
     fun start() {
-        registry.register(simRoute)
-        registry.register(ocpRoute) // PART B.2: always unavailable — see OcpCallRoute's own doc
+        registry.register(ocpRoute)   // A2.5: @username / ocp: accounts (native WebRTC)
+        registry.register(pstnRoute)  // A2.5: phone numbers via the opencall.space page (JsSIP); no SIM route
         render()
         maybePromptForRoleOnce()
     }
@@ -382,35 +378,25 @@ class PhoneTabController(
     }
 
     private fun buildContactsScreenOrPermissionPrompt(): View {
-        if (!ContactsRepository.isPermissionGranted(activity)) {
-            return buildPermissionPrompt("Contacts access is needed to show and search your contacts.") {
+        // A2.6: OpenCall contacts (by @username or QR) live in their own screen, reachable even without the phone
+        // Contacts permission; phone contacts below are only for dialing numbers. No phone-number matching.
+        val d = activity.resources.displayMetrics.density
+        val inner: View = if (!ContactsRepository.isPermissionGranted(activity)) {
+            buildPermissionPrompt("Contacts access is needed to show and search your contacts.") {
                 contactsPermissionLauncher.launch(DialerPermissions.READ_CONTACTS)
             }
+        } else ContactsScreen.build(activity, ocpMatches) { number -> dial(number) }
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(activity).apply {
+                text = "OpenCall contacts (@username / QR)  ›"
+                textSize = 15f
+                setTextColor(colorOf(R.color.accent_blue))
+                setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
+                setOnClickListener { activity.startActivity(Intent(activity, com.opencall.relay.online.OcpContactsActivity::class.java)) }
+            })
+            addView(inner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        startOcpLookupOnce()
-        return ContactsScreen.build(activity, ocpMatches) { number -> dial(number) }
-    }
-
-    /** PART 3.2: one background lookup per screen lifetime — re-renders in
-     *  place once it resolves. Only fires once contacts are actually
-     *  viewed, never eagerly on tab construction.
-     *  PART 5.1: local-only now — see [LocalOcpDirectory]'s own doc. Still
-     *  off the main thread (a SharedPreferences read plus a ContentResolver
-     *  query), still via [runOffMainThread] so this never touches
-     *  ocpMatches/render() after the Activity has started finishing. */
-    private fun startOcpLookupOnce() {
-        if (ocpLookupStarted) return
-        ocpLookupStarted = true
-        activity.runOffMainThread(
-            work = {
-                val numbers = ContactsRepository.queryContacts(activity).flatMap { it.phoneNumbers }.distinct()
-                LocalOcpDirectory.lookupLocal(activity, numbers)
-            },
-            onResult = { matches ->
-                ocpMatches = matches
-                if (innerTab == InnerTab.CONTACTS) render()
-            }
-        )
     }
 
     private fun buildPermissionPrompt(message: String, onGrant: () -> Unit): View {
@@ -464,134 +450,27 @@ class PhoneTabController(
         val number = rawNumber.trim()
         if (number.isBlank()) return
 
+        // Emergency numbers ALWAYS use the platform dialer, exactly as before — never the internet.
         if (EmergencyCallGuard.isEmergencyNumber(activity, number)) {
             EmergencyCallGuard.placeViaSystem(activity, number)
             return
         }
 
-        if (!DialerPermissions.isGranted(activity, DialerPermissions.CALL_PHONE)) {
-            pendingDialAfterPermission = number
-            callPermissionLauncher.launch(DialerPermissions.CALL_PHONE)
-            return
-        }
-
-        val target = CallTarget(e164Number = number)
-        val routes: List<Pair<CallRoute, com.opencall.relay.dialer.route.Reachability>> = registry.routesFor(target)
-        val simAvailable = routes.firstOrNull { it.first.id == "sim" }
-            ?.second?.availability == com.opencall.relay.dialer.route.Availability.AVAILABLE
-        // PART B.3 step 2 (once it lands): a real "mesh" route registering
-        // here is the ONLY change this function needs — the id it will use
-        // matches "sim"/"ocp"'s own convention. Until then routesFor never
-        // contains one, so this is always false and "Call nearby" never
-        // shows — see MeshCallRoute's own doc once it exists.
-        val meshAvailable = routes.firstOrNull { it.first.id == "mesh" }
-            ?.second?.availability == com.opencall.relay.dialer.route.Availability.AVAILABLE
-
-        if (!simAvailable && !meshAvailable) {
-            Toast.makeText(activity, "Cannot place this call right now (no signal, airplane mode, or no SIM)", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val accounts = if (simAvailable) simRoute.callCapableAccounts() else emptyList()
-        val simLabels = accounts.map { simRoute.labelFor(it) }
-        val rows = CallPickerModel.buildRows(simLabels, meshAvailable)
-
-        when (val single = CallPickerModel.singleActionableRoute(rows)) {
-            is CallPickerModel.Row.Sim -> placeSimCall(number, target)
-            is CallPickerModel.Row.Mesh -> placeMeshCall(target)
-            null -> showCallPicker(number, target, accounts, rows)
-            is CallPickerModel.Row.Ocp -> Unit // never actionable — CallPickerModel filters this out
-        }
-    }
-
-    /** The exact call this function always made before B.4 — a single
-     *  callable SIM resolves its own account internally
-     *  ([SimCallRoute.resolveAccount]), so this is unchanged for the
-     *  single-SIM device this app runs on today. */
-    private fun placeSimCall(number: String, target: CallTarget) {
-        val handle = registry.placeVia("sim", target)
+        // A2.5: no SIM route. A phone number is dialed by the opencall.space page (JsSIP) through the Tab-1 WebView;
+        // an @username / ocp: address is a native WebRTC call (see OcpContactsActivity / OcpCallRoute).
+        val ocpTarget = com.opencall.relay.online.OcpContacts.parseTarget(number)
+        val looksLikeNumber = number.any { it.isDigit() } && number.all { it.isDigit() || it in "+ -()*#" }
+        val target = if (!looksLikeNumber && ocpTarget != null) {
+            CallTarget(ocpAddress = when (ocpTarget) {
+                is com.opencall.relay.online.OcpContacts.Target.Username -> "@" + ocpTarget.username
+                is com.opencall.relay.online.OcpContacts.Target.Address -> ocpTarget.ocp
+            })
+        } else CallTarget(e164Number = number)
+        val routeId = if (target.ocpAddress != null) "ocp" else "ocp-pstn"
+        val handle = registry.placeVia(routeId, target)
         if (handle?.requestAccepted != true) {
             Toast.makeText(activity, handle?.failureReason ?: "Could not place call", Toast.LENGTH_LONG).show()
         }
-    }
-
-    /** Unreachable today (see [dial]'s own doc) — wired for the moment a
-     *  real "mesh" route registers with [Availability.AVAILABLE]. */
-    private fun placeMeshCall(target: CallTarget) {
-        val handle = registry.placeVia("mesh", target)
-        if (handle?.requestAccepted != true) {
-            Toast.makeText(activity, handle?.failureReason ?: "Could not place call", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    /** PART B.4: one row per SIM, "Call with OpenCall" always greyed
-     *  (OcpCallRoute never accepts a call), "Call nearby" only if [rows]
-     *  contains it. Same dialog/card construction [showAccountPicker] used
-     *  (LinearLayout in an AlertDialog, no new dependency), same type scale/
-     *  colours as every other row in this file. */
-    private fun showCallPicker(
-        number: String,
-        target: CallTarget,
-        accounts: List<PhoneAccountHandle>,
-        rows: List<CallPickerModel.Row>
-    ) {
-        val density = activity.resources.displayMetrics.density
-        val dialogView = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((24 * density).toInt(), (24 * density).toInt(), (24 * density).toInt(), (24 * density).toInt())
-            addView(TextView(activity).apply {
-                text = "Call with"
-                textSize = 16f
-                setTextColor(colorOf(R.color.text_primary))
-            })
-        }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(activity).setView(dialogView).create()
-
-        fun addRow(title: String, subtitle: String?, enabled: Boolean, onClick: () -> Unit) {
-            val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                isClickable = enabled
-                isFocusable = enabled
-                minimumHeight = (48 * density).toInt()
-                setPadding(0, (12 * density).toInt(), 0, (12 * density).toInt())
-                if (enabled) setOnClickListener { onClick() }
-            }
-            row.addView(TextView(activity).apply {
-                text = title
-                textSize = 16f
-                setTextColor(colorOf(if (enabled) R.color.text_primary else R.color.text_muted))
-            })
-            if (subtitle != null) {
-                row.addView(TextView(activity).apply {
-                    text = subtitle
-                    textSize = 12f
-                    setTextColor(colorOf(R.color.text_muted))
-                })
-            }
-            dialogView.addView(row)
-        }
-
-        rows.forEach { row ->
-            when (row) {
-                is CallPickerModel.Row.Sim -> {
-                    val account = accounts.getOrNull(row.accountIndex)
-                    addRow(row.label, subtitle = null, enabled = true) {
-                        if (account != null) simRoute.rememberAccountChoice(number, account)
-                        dialog.dismiss()
-                        val handle = simRoute.place(target, account)
-                        if (!handle.requestAccepted) {
-                            Toast.makeText(activity, handle.failureReason ?: "Could not place call", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-                CallPickerModel.Row.Ocp -> addRow("Call with OpenCall", subtitle = "Not provisioned", enabled = false) {}
-                CallPickerModel.Row.Mesh -> addRow("Call nearby", subtitle = null, enabled = true) {
-                    dialog.dismiss()
-                    placeMeshCall(target)
-                }
-            }
-        }
-        dialog.show()
     }
 
     companion object {

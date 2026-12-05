@@ -23,11 +23,13 @@ package com.opencall.relay.dialer.route
 data class CallTarget(
     val e164Number: String? = null,
     val ocpNodeId: Long? = null,
+    /** A2.5: an @username or "ocp:<hex>" account address — reached over the internet, never the SIM. */
+    val ocpAddress: String? = null,
     val displayName: String? = null
 ) {
     init {
-        require(e164Number != null || ocpNodeId != null) {
-            "CallTarget needs at least an e164Number or an ocpNodeId"
+        require(e164Number != null || ocpNodeId != null || ocpAddress != null) {
+            "CallTarget needs at least an e164Number, an ocpNodeId or an ocpAddress"
         }
     }
 }

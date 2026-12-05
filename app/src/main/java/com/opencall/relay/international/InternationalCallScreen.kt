@@ -43,7 +43,7 @@ class InternationalCallScreen(private val activity: AppCompatActivity, private v
         } else {
             val webViewView = webView.build(
                 onLoadFailed = { showError("Couldn't load OpenCall") },
-                onLoadSucceeded = { hideError() }
+                onLoadSucceeded = { hideError(); pendingDial?.let { n -> pendingDial = null; webView.dial(n) } }
             )
             root.addView(webViewView, matchParent())
             errorOverlay = buildErrorOverlay("Couldn't load OpenCall")
@@ -103,4 +103,14 @@ class InternationalCallScreen(private val activity: AppCompatActivity, private v
      *  OnBackPressedCallback only while Tab 1 is the visible tab. Returns
      *  true if the WebView consumed the back press (had history to go to). */
     fun handleBackPressed(): Boolean = webView.handleBackPressed()
+
+    private var pendingDial: String? = null
+
+    /** A2.5: dial a phone number through the page's JsSIP. If the page is still loading, the number waits for it. */
+    fun dial(number: String): Boolean {
+        start()
+        if (webView.dial(number)) return true
+        pendingDial = number
+        return true
+    }
 }
