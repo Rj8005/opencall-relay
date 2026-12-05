@@ -402,6 +402,11 @@ class OfflineMediaTransport(
         // instance; [start] registers the new one, [stop] unregisters itself.
         @Volatile private var activeInstance: OfflineMediaTransport? = null
 
+        /** B5: used by the online stack (no Activity reference needed). */
+        fun sendBridgedMsgActive(envelopeJson: String): Boolean = activeInstance?.sendBridgedMsg(envelopeJson) ?: false
+        fun announceTwinLinkActive(l: GatewayWire.Link, remoteKey: ByteArray, remoteEpoch: Int) { activeInstance?.announceTwinLink(l, remoteKey, remoteEpoch) }
+        fun deliverOnlineToMeshActive(envelopeJson: String, toOcp: String): Boolean = activeInstance?.deliverOnlineToMesh(envelopeJson, toOcp) ?: false
+
         /** Stops whatever transport instance is currently registered (if any) before
          *  the caller constructs a new one — prevents two ServerSockets ever
          *  competing for port 8889 (see FIX 3's BindException handling in
@@ -1837,7 +1842,8 @@ class OfflineMediaTransport(
         decryptWith(header.srcId, header.dstId, header.type, payload)
 
     private fun decryptWith(srcId: Long, dstId: Long, type: Byte, payload: ByteArray): ByteArray? {
-        val keys = groupKeyVault.current() ?: return payload          // unkeyed group: legacy plaintext
+        // B5: a frame from a verified member of a TWIN group is encrypted under THAT group's key
+        val keys = remoteKeys[srcId] ?: groupKeyVault.current() ?: return payload          // unkeyed group: legacy plaintext
         if (!MeshCrypto.isEncryptedType(type.toInt())) return payload
         val t0 = System.nanoTime()
         val plain = keys.decrypt(MeshCrypto.aad(MeshFrame.VERSION.toInt(), srcId, dstId, type.toInt()), payload, System.currentTimeMillis())
@@ -1875,6 +1881,143 @@ class OfflineMediaTransport(
         val msg = groupKeyVault.rekey() ?: return
         log("MESH: rekey epoch=${msg.epoch} after ${MeshFrame.hex(leftId)} left")
         routingTable.roster().forEach { m -> if (m.nodeId != leftId) sendGroupKeyTo(m.nodeId) }
+    }
+
+    // ── B5: gateway, twin groups, bridged online messages ────────────────────
+    private val verifiedOcps = ConcurrentHashMap<Long, String>()                       // nodeId -> account ocp (device cert verified)
+    private val twinRemote = ConcurrentHashMap<Long, GatewayWire.RemoteMember>()       // remote nodeId -> member (cert verified)
+    private val remoteKeys = ConcurrentHashMap<Long, MeshCrypto.GroupKeys>()           // remote nodeId -> ITS group's key
+    private val twinStore: TwinStore by lazy { TwinStore.get(context) }
+    private val tunnelLink: PeerLink by lazy {
+        PeerLink(MeshFrame.PENDING_ID, "tunnel", java.io.DataOutputStream(java.io.ByteArrayOutputStream()), java.io.DataInputStream(java.io.ByteArrayInputStream(ByteArray(0))))
+    }
+    /** Remote members of twin groups, for the "via bridge" badge. */
+    fun twinRemoteMembers(): List<GatewayWire.RemoteMember> = twinRemote.values.toList()
+    @Volatile var onTwinRosterChanged: (() -> Unit)? = null
+
+    val gateway: GatewayController = GatewayController(context, object : GatewayController.Host {
+        override val localNodeId: Long get() = this@OfflineMediaTransport.localNodeId
+        override val isGroupOwner: Boolean get() = this@OfflineMediaTransport.isGroupOwner
+        override fun sendFrame(dst: Long, type: Byte, payload: ByteArray) = writeFrame(dst, type, payload)
+        override fun battery(): Pair<Int, Boolean> = currentBatteryPercentAndCharging()
+        override fun accountMembers(): List<GatewayWire.Member> {
+            val out = ArrayList<GatewayWire.Member>()
+            com.opencall.relay.online.OnlineAccount.get(context)?.let { out.add(GatewayWire.Member(it.ocp, localNodeId)) }
+            routingTable.roster().forEach { m -> verifiedOcps[m.nodeId]?.let { ocp -> if (out.none { it.nodeId == m.nodeId }) out.add(GatewayWire.Member(ocp, m.nodeId)) } }
+            return out
+        }
+        override fun inject(raw: ByteArray, remoteGroupId: String): Boolean = injectTunneled(raw)
+        override fun isRemoteMember(nodeId: Long): Boolean = twinRemote.containsKey(nodeId)
+        override fun onTwinRoster(r: GatewayWire.Roster, verified: List<GatewayWire.RemoteMember>) = applyTwinRoster(r, verified, fromAdmin = false)
+    })
+
+    /** A frame the gateway received through a twin link: it must come from a verified remote member, and is then handled
+     *  exactly like a frame that just arrived — flooded by the GO, or handed to the GO through our uplink. Never modified. */
+    private fun injectTunneled(raw: ByteArray): Boolean {
+        val h = GatewayController.decodeHeader(raw) ?: return false
+        if (!twinRemote.containsKey(h.srcId)) return false                    // only verified members of a linked group
+        val payload = raw.copyOfRange(GatewayController.HDR, raw.size)
+        val hop = h.copy(ttl = h.ttl)                                          // the REMOTE gateway already spent the tunnel hop
+        (chatHandler ?: mainHandler).post {
+            routeFrame(hop, payload, tunnelLink)
+            if (!isGroupOwner && !hasChildren()) {
+                // a client has nothing to flood with: hand the same bytes to the GO through our uplink
+                uplinkNodeId()?.let { routingTable.get(it)?.enqueue(raw) }
+            }
+        }
+        return true
+    }
+
+    private fun applyTwinRoster(r: GatewayWire.Roster, verified: List<GatewayWire.RemoteMember>, fromAdmin: Boolean) {
+        val link = twinStore.get(r.linkId)?.takeIf { it.complete } ?: return
+        if (r.remoteGroupId != link.remoteGroup) return
+        var key = link.remoteKey; var epoch = link.remoteEpoch
+        // only OUR admin may update the remote group's key (it learned it face to face); members/gateways may add verified members
+        if (fromAdmin && r.remoteEpoch >= link.remoteEpoch && r.remoteGroupKey.any { it.toInt() != 0 }) {
+            key = r.remoteGroupKey; epoch = r.remoteEpoch
+            twinStore.put(TwinStore.Entry(link.linkId, link.myGroup, link.remoteGroup, epoch, key, link.remoteAdminPub, true))
+        }
+        val remoteAdmin = GroupKeyVault.parseAdmin(link.remoteGroup) ?: return
+        val haveKey = key.any { it.toInt() != 0 }
+        for (m in verified) {
+            if (!GatewayWire.verifyRemoteMember(m)) continue
+            meshSigner.recordVerifiedPubkey(m.nodeId, m.meshPub, m.username)
+            twinRemote[m.nodeId] = m
+            knownNames[m.nodeId] = (if (m.username.isNotEmpty()) "@${m.username}" else MeshFrame.hex(m.nodeId).takeLast(6)) + " · via bridge"
+            if (haveKey) remoteKeys[m.nodeId] = MeshCrypto.GroupKeys(link.remoteGroup, remoteAdmin, epoch, key)
+        }
+        mainHandler.post { onTwinRosterChanged?.invoke() }
+    }
+
+    private fun handleTwinRosterFrame(header: MeshFrame.Header, payload: ByteArray) {
+        val r = GatewayWire.decodeRoster(payload) ?: return
+        val mine = groupKeyVault.current()
+        applyTwinRoster(r, r.members.filter { GatewayWire.verifyRemoteMember(it) }, fromAdmin = mine != null && header.srcId == mine.adminNodeId)
+    }
+
+    /** TWIN_LINK (46): signed by BOTH admins inside, sent by OUR admin. Members record it so any of them can be the gateway. */
+    private fun handleTwinLinkFrame(header: MeshFrame.Header, payload: ByteArray) {
+        val l = GatewayWire.decodeLink(payload) ?: return
+        if (!GatewayWire.verifyLink(l)) { logW("MESH: TWIN_LINK with a bad signature ignored"); return }
+        val mine = groupKeyVault.current() ?: return
+        val (otherGroup, otherPub) = when (mine.groupId) { l.groupA -> l.groupB to l.pubB; l.groupB -> l.groupA to l.pubA; else -> return }
+        if (header.srcId != mine.adminNodeId) return
+        val existing = twinStore.get(l.linkId)
+        twinStore.put(TwinStore.Entry(l.linkId, mine.groupId, otherGroup, existing?.remoteEpoch ?: 0, existing?.remoteKey ?: ByteArray(32), otherPub, true))
+        log("MESH: twin link ${l.linkId} with group $otherGroup recorded")
+    }
+
+    /** Admin: announce a completed link (and the remote group's key) to OUR mesh. */
+    fun announceTwinLink(l: GatewayWire.Link, remoteKey: ByteArray, remoteEpoch: Int) {
+        (chatHandler ?: mainHandler).post {
+            writeFrame(MeshFrame.BROADCAST_ID, GatewayWire.TYPE_TWIN_LINK, GatewayWire.encodeLink(l))
+            val mine = groupKeyVault.current() ?: return@post
+            val remoteGroup = if (mine.groupId == l.groupA) l.groupB else l.groupA
+            writeFrame(MeshFrame.BROADCAST_ID, GatewayWire.TYPE_TWIN_ROSTER, GatewayWire.encodeRoster(GatewayWire.Roster(l.linkId, remoteGroup, remoteEpoch, remoteKey, emptyList())))
+        }
+    }
+
+    /** A5.5: a mesh phone sends an online envelope (built and signed with ITS account key) through the mesh. The gateway
+     *  uploads it unchanged. It is also queued in MeshCarrier so it waits for a gateway (A5.7) / any phone with an uplink (A8.3). */
+    fun sendBridgedMsg(envelopeJson: String): Boolean {
+        val body = GatewayWire.wrapBridged(envelopeJson) ?: return false
+        val id = GatewayController.idOf(envelopeJson) ?: return false
+        (chatHandler ?: mainHandler).post {
+            val signed = signForCarry(MeshFrame.BROADCAST_ID, GatewayWire.TYPE_BRIDGED_MSG, body)
+            writeRawFrame(localNodeId, MeshFrame.BROADCAST_ID, GatewayWire.TYPE_BRIDGED_MSG, body, preSigned = signed)
+            carrier.put(java.util.UUID.nameUUIDFromBytes(id.toByteArray()).toString(), localNodeId, MeshFrame.BROADCAST_ID, GatewayWire.TYPE_BRIDGED_MSG, signed,
+                expiryMins = 24 * 60, alreadyDeliveredTo = routingTable.roster().map { it.nodeId }.toSet(), signed = true)
+        }
+        return true
+    }
+
+    /** BRIDGED_MSG (50) arriving here. Gateway / data mule: upload it as is. Addressee: verify and open it like any online message. */
+    private fun handleBridgedFrame(header: MeshFrame.Header, payload: ByteArray, isLive: Boolean) {
+        val env = GatewayWire.unwrapBridged(payload) ?: return
+        val j = try { org.json.JSONObject(env) } catch (_: Exception) { return }
+        val me = com.opencall.relay.online.OnlineAccount.get(context)
+        if (me != null && j.optString("to") == me.ocp) {            // addressed to THIS phone: came in through a gateway
+            com.opencall.relay.online.OnlineMessaging.get(context).processBridged(j)
+            return
+        }
+        val id = j.optString("id")
+        if (id.isEmpty() || messageDedupe.isDuplicate("b|$id")) return
+        // gateway (live) or ANY phone that has an uplink and meets a carried item (A8.3): upload exactly as received, then stop
+        if (gateway.active || !isLive) {
+            if (!gateway.uploadBridged(env)) {
+                com.opencall.relay.online.OnlineSession.get(context).wakeFor(20_000L)   // bring the socket up; the carrier will offer it again
+                messageDedupe.forget("b|$id")
+            } else log("MESH: uploaded bridged msg ${id.take(8)} (${if (isLive) "gateway" else "data mule"})")
+        }
+    }
+
+    /** Online -> mesh: the gateway got an envelope for a mesh member it vouches for; wrap it unchanged and unicast it. */
+    fun deliverOnlineToMesh(envelopeJson: String, toOcp: String): Boolean {
+        if (!gateway.active) return false
+        val nodeId = verifiedOcps.entries.firstOrNull { it.value == toOcp }?.key ?: return false
+        val body = GatewayWire.wrapBridged(envelopeJson) ?: return false
+        (chatHandler ?: mainHandler).post { writeFrame(nodeId, GatewayWire.TYPE_BRIDGED_MSG, body) }
+        return true
     }
     /** A1.3: at most one drop line per origin per minute. */
     private val carriedDropLog = PerKeyThrottle(60_000L)
@@ -3610,6 +3753,7 @@ class OfflineMediaTransport(
         bleBeacon.isConnectedOverWifiDirect = { nodeId -> routingTable.get(nodeId) != null }
         bleBeacon.start(localNodeId)
         meshElection.start()
+        gateway.start()   // B5: announces only if this phone opted in to share its internet
         // PHASE 7A: seed verified pubkeys persisted from a prior session — a
         // peer's key survives a restart the same way the ledger/carry queue do.
         routingTable.seedVerifiedPubkeys(meshSigner.loadPersistedPubkeys())
@@ -3714,6 +3858,7 @@ class OfflineMediaTransport(
         sosBeaconMode.exit()
         bleBeacon.stop()
         meshElection.stop()
+        gateway.stop()
         meshSigner.shutdown()
     }
 
@@ -3807,6 +3952,7 @@ class OfflineMediaTransport(
             // dropped participant would linger in the authoritative set forever.
             if (isGroupOwner && groupCall != null) removeGroupCallParticipant(hadId)
             rekeyAfterDeparture(hadId)   // B4: no-op unless this phone is the group admin
+            gateway.onPeerGone(hadId)    // B5: a vanished gateway is replaced at once
             if (isGroupOwner) broadcastRoster()
             if (isGroupOwner) maybeRebuildTree("leave")
         }
@@ -4191,6 +4337,7 @@ class OfflineMediaTransport(
         // A2.2: show @username only when the device cert verifies against THIS HELLO's mesh pubkey.
         val handle = HelloCert.verifiedUsername(decoded.cert, decoded.pubkey)
         if (handle != null) verifiedHandles[peerId] = handle else verifiedHandles.remove(peerId)
+        if (handle != null) decoded.cert?.let { verifiedOcps[peerId] = it.ocp } else verifiedOcps.remove(peerId)
         val baseName = decoded.name.ifEmpty { MeshFrame.hex(peerId) }
         val name = if (handle != null && !baseName.contains("@$handle")) "$baseName (@$handle)" else baseName
 
@@ -5066,6 +5213,7 @@ class OfflineMediaTransport(
         // while longer instead of duty-cycling down. No-op, cheap, if beacon
         // mode was never entered.
         sosBeaconMode.onInboundFrame()
+        gateway.onRouted(rHeader, payload)   // B5: a no-op unless this phone is the active gateway
         when {
             rHeader.dstId == localNodeId -> {
                 logIfRelayed(rHeader, fromLink)
@@ -5656,6 +5804,10 @@ class OfflineMediaTransport(
             TYPE_POSITION -> meshSosManager.handlePositionFrame(header, payload)
             TYPE_SOS_ACK -> meshSosManager.handleSosAckFrame(header)
             TYPE_GROUP_KEY -> handleGroupKeyFrame(header, payload)
+            GatewayModel.TYPE_GW_ANNOUNCE -> gateway.onAnnounce(header.srcId, payload)
+            GatewayWire.TYPE_TWIN_LINK -> handleTwinLinkFrame(header, payload)
+            GatewayWire.TYPE_TWIN_ROSTER -> handleTwinRosterFrame(header, payload)
+            GatewayWire.TYPE_BRIDGED_MSG -> handleBridgedFrame(header, payload, isLive)
             TYPE_STORE_FWD -> carrier.handleStoreFwdFrame(header, payload)
             TYPE_SF_ACK -> carrier.handleAckFrame(header, payload)
             TYPE_GO_HEARTBEAT -> meshElection.handleGoHeartbeat(header)

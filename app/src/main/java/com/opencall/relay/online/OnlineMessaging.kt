@@ -24,7 +24,7 @@ class OnlineMessaging private constructor(context: Context) {
     private var notifyScheduled = false
 
     init {
-        session.addMessageListener { type, json -> if (type == "msg" || type == "receipt") Thread { onSignal(type, json) }.start() }
+        session.addRawListener { type, text, json -> if (type == "msg" || type == "receipt") Thread { onSignal(type, json, text) }.start() }
         session.addStateListener { s -> if (s == OnlineSession.State.REGISTERED) Thread { flushOutbox() }.start() }
     }
 
@@ -66,27 +66,37 @@ class OnlineMessaging private constructor(context: Context) {
         val fields = LinkedHashMap<String, Any?>()
         JSONObject(wire).let { j -> j.keys().forEach { k -> fields[k] = j.get(k) } }
         if (session.send(fields)) { store.advance(m.id, OnlineMsg.State.SENT); store.dropWire(m.id) }
-        else session.wakeFor(20_000L)   // bring the socket up briefly; flushOutbox runs on REGISTERED
+        else {
+            // B5: no uplink here. A mesh gateway (or any phone that later gets one) can upload the envelope, unchanged.
+            com.opencall.relay.offline.OfflineMediaTransport.sendBridgedMsgActive(wire)   // stays "sending" until our own socket (or the server receipt) confirms
+            session.wakeFor(20_000L)   // and bring our own socket up briefly; flushOutbox runs on REGISTERED
+        }
     }
 
     fun flushOutbox() { store.pendingOutgoing().forEach { trySend(it) } }
 
     // ── incoming ─────────────────────────────────────────────────────────────
-    private fun onSignal(type: String, j: JSONObject) {
+    private fun onSignal(type: String, j: JSONObject, raw: String) {
         when (type) {
             "receipt" -> if (j.optString("state") == "delivered") store.advance(j.optString("id"), OnlineMsg.State.DELIVERED)
-            "msg" -> incoming(j)
+            "msg" -> incoming(j, raw)
         }
     }
 
-    private fun incoming(j: JSONObject) {
+    private fun incoming(j: JSONObject, raw: String, doAck: Boolean = true) {
         val acct = OnlineAccount.get(app) ?: return
+        val to = j.optString("to")
+        if (to != acct.ocp && !to.startsWith("grp:")) {
+            // B5: not for this account. The active gateway vouches for mesh members: hand the envelope on UNCHANGED (never re-signed).
+            if (doAck && com.opencall.relay.offline.OfflineMediaTransport.deliverOnlineToMeshActive(raw, to)) ack(j.optString("id"))
+            return
+        }
         val id = j.optString("id")
-        if (id.isNotEmpty() && (store.has(id) || seen.isDuplicate("m|$id"))) { ack(id); return }
+        if (id.isNotEmpty() && (store.has(id) || seen.isDuplicate("m|$id"))) { if (doAck) ack(id); return }
         val (opened, rejected) = OnlineMsg.open(j, acct.key, acct.msgKey)
         if (opened == null) {
             Log.w("OnlineMessaging", "dropped message: ${rejected?.reason}")
-            if (id.isNotEmpty()) ack(id)       // never leave an undecryptable/forged item in the mailbox forever
+            if (id.isNotEmpty() && doAck) ack(id)       // never leave an undecryptable/forged item in the mailbox forever
             return
         }
         when (opened.kind) {
@@ -103,10 +113,13 @@ class OnlineMessaging private constructor(context: Context) {
             }
             OnlineMsg.Kind.FILE -> Log.d("OnlineMessaging", "file messages are not supported yet")
         }
-        ack(opened.id)
+        if (doAck) ack(opened.id)
     }
 
     private fun ack(id: String) { session.send(linkedMapOf("type" to "msg_ack", "id" to id)) }
+
+    /** B5: an envelope that reached this phone through the mesh (BRIDGED_MSG) — verified and opened exactly like an online one. */
+    fun processBridged(j: JSONObject) { Thread { incoming(j, j.toString(), doAck = false) }.start() }
 
     /** Coalesces a burst (mailbox drain) into one notification. */
     private fun bump() {

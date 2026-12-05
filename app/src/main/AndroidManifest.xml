@@ -161,6 +161,12 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- A5.2/A5.6: gateway settings and twin groups. -->
+        <activity
+            android:name=".offline.GatewayActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- A2.4: FCM data messages (kind=call|msg, id only). Active only when firebase.* values are configured. -->
         <service
             android:name=".push.OcpMessagingService"

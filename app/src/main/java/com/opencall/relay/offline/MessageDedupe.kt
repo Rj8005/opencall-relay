@@ -30,6 +30,9 @@ class MessageDedupe(private val ttlMs: Long = TTL_MS, private val capacity: Int 
 
     val size: Int get() = synchronized(lock) { seenAtMs.size }
 
+    /** Forget [key] so the same message is processed again (e.g. an upload that could not go out yet). */
+    fun forget(key: String) { synchronized(lock) { seenAtMs.remove(key) } }
+
     companion object {
         const val TTL_MS = 30 * 60 * 1000L
         const val CAPACITY = 1024

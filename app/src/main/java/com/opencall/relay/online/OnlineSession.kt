@@ -23,12 +23,15 @@ class OnlineSession private constructor(context: Context) {
 
     fun interface MessageListener { fun onMessage(type: String, json: JSONObject) }
     fun interface BinaryListener { fun onBinary(data: ByteArray) }
+    /** Like [MessageListener] but also receives the message text EXACTLY as the server sent it (a bridged envelope must stay byte-for-byte). */
+    fun interface RawListener { fun onRaw(type: String, text: String, json: JSONObject) }
     fun interface StateListener { fun onState(state: State) }
 
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val messageListeners = CopyOnWriteArrayList<MessageListener>()
     private val binaryListeners = CopyOnWriteArrayList<BinaryListener>()
+    private val rawListeners = CopyOnWriteArrayList<RawListener>()
     private val stateListeners = CopyOnWriteArrayList<StateListener>()
     private val monitor = NetworkMonitor.get(app)
 
@@ -39,6 +42,7 @@ class OnlineSession private constructor(context: Context) {
     private var foreground = false
     private var callActive = false
     private var wakeUntilMs = 0L
+    @Volatile private var gatewayActive = false
     private fun pushWake() = android.os.SystemClock.elapsedRealtime() < wakeUntilMs
     private var retry: Runnable? = null
     private var started = false
@@ -46,6 +50,7 @@ class OnlineSession private constructor(context: Context) {
     fun addMessageListener(l: MessageListener) { messageListeners.add(l) }
     fun removeMessageListener(l: MessageListener) { messageListeners.remove(l) }
     fun addBinaryListener(l: BinaryListener) { binaryListeners.add(l) }
+    fun addRawListener(l: RawListener) { rawListeners.add(l) }
     fun removeBinaryListener(l: BinaryListener) { binaryListeners.remove(l) }
     fun addStateListener(l: StateListener) { stateListeners.add(l) }
     fun removeStateListener(l: StateListener) { stateListeners.remove(l) }
@@ -63,6 +68,12 @@ class OnlineSession private constructor(context: Context) {
     fun setForeground(value: Boolean) { main.post { foreground = value; evaluate() } }
     fun setCallActive(value: Boolean) { main.post { callActive = value; evaluate() } }
 
+    /** B5: the active mesh gateway keeps the session open in the background (it holds the group's uplink). */
+    fun setGatewayActive(value: Boolean) { gatewayActive = value; main.post { evaluate() } }
+
+    /** B5: sends [text] exactly as given (a bridged "msg" envelope must stay byte-for-byte unchanged). */
+    fun sendRaw(text: String): Boolean = state == State.REGISTERED && socket?.send(text) == true
+
     /** A2.4: an FCM wake-up keeps the session open for [ms] so the call / mailbox can arrive, then lets it close. */
     fun wakeFor(ms: Long) {
         main.post {
@@ -75,7 +86,7 @@ class OnlineSession private constructor(context: Context) {
     fun refresh() { main.post { closeSocket("account changed"); attempt = 0; evaluate() } }
 
     private fun evaluate() {
-        val want = SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive, pushWake())
+        val want = SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive, pushWake(), gatewayActive)
         if (want && socket == null && retry == null) connect()
         if (!want) { cancelRetry(); closeSocket("not wanted") }
     }
@@ -97,7 +108,7 @@ class OnlineSession private constructor(context: Context) {
                     "ping" -> ws.send("{\"type\":\"pong\"}")
                     "evicted" -> main.post { closeSocket("evicted") }
                 }
-                main.post { messageListeners.forEach { it.onMessage(type, j) } }
+                main.post { messageListeners.forEach { it.onMessage(type, j) }; rawListeners.forEach { it.onRaw(type, text, j) } }
             }
             override fun onMessage(ws: WebSocket, bytes: ByteString) { val b = bytes.toByteArray(); binaryListeners.forEach { it.onBinary(b) } }
             override fun onClosed(ws: WebSocket, code: Int, reason: String) = main.post { dropped(ws) }.let { }
@@ -111,7 +122,7 @@ class OnlineSession private constructor(context: Context) {
         if (socket !== ws) return
         socket = null
         setState(State.CLOSED)
-        if (SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive, pushWake())) {
+        if (SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive, pushWake(), gatewayActive)) {
             val delay = SessionPolicy.backoffMs(attempt++, (Math.random() * 500).toLong())
             val r = Runnable { retry = null; evaluate() }
             retry = r

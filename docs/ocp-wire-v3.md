@@ -741,3 +741,23 @@ GROUP_KEY to every member as soon as its link resolves, and issues **epoch+1 to 
 | 48 | PTT_CTRL | yes | yes |
 | 49 | PTT_AUDIO | no (like 1–3) | yes |
 | 50 | BRIDGED_MSG | yes | yes |
+
+### 19.5 Gateway and twin groups (B5) — types 45, 46, 47, 50
+
+All four are signed. 45 and 46 are plaintext; 47 and 50 are group-key encrypted. Gateway vectors: the codecs are covered by `GatewayModelTest` / `GatewayWireTest` (no byte vectors: nothing there depends on a cipher).
+
+- **45 GW_ANNOUNCE** (every 10 s, broadcast, only from phones that opted in; one immediate announce with `optIn = 0` when stopping): 4 bytes
+  `[flags u8: 1 optIn, 2 uplink, 4 metered, 8 charging][battery u8 0..100][rttMs u16 BE, 0xFFFF = unknown]`. Every phone ranks the fresh announces
+  (older than 11 s are ignored): eligible = optIn && uplink; score = unmetered (+1 000 000), charging (+100 000), battery×500, RTT bonus (≤1 000);
+  ties → lowest nodeId; the first is ACTIVE, the second STANDBY; the current active keeps its seat unless beaten by more than 5 000.
+- **46 TWIN_LINK**: `[linkIdLen u8][linkId][groupA 8][groupB 8][pubA 32][pubB 32][sigA 64][sigB 64]`; both signatures are Ed25519 by the admins' MESH
+  keys over `"ocp-twin-v1|<linkId>|<groupA>|<groupB>"` (group ids are the admin nodeIds as 16 hex digits; each group id must equal SHA-256(pub)[0..8] of the key that
+  signed for it). The pubkeys are an addition to the bare `{linkId, groupA, groupB, sigAdminA, sigAdminB}` so a member can verify without a directory lookup.
+- **47 TWIN_ROSTER**: `[linkIdLen][linkId][remoteGroup 8][epoch u32][remoteGroupKey 32][count u8]` then per member
+  `[nodeId 8][meshPub 32][accountPub 32][certIssued u32][certSig 64][unameLen u8][uname]`. A member is believable only if SHA-256(meshPub)[0..8] = nodeId and the
+  account key signed `"ocp-device-v1|<meshPubHex>|<ocp>|<issued>"`. The remote group's KEY is included because frames tunneled across a link stay encrypted under their
+  origin group's key; only OUR admin may update it (it learned it face to face on the link tokens).
+- **50 BRIDGED_MSG**: the payload is the online `msg` envelope's UTF-8 JSON, **unchanged byte for byte** (≤ 64 KiB). The gateway uploads it as received; the addressee verifies
+  and opens it like any online message. A gateway never signs as the author.
+- **Tunnel** (`mesh_frame {linkId, frame}`): only types {4, 20–24, 35, 41–43, 48, 49, 50} and only broadcast or remote-addressed frames; never video/audio (1, 2, 3, 37–40);
+  the tunnel costs 1 TTL (a frame with ttl ≤ 1 is not tunneled); a loop guard remembers every tunneled payload for 2 minutes so frames never ping-pong.

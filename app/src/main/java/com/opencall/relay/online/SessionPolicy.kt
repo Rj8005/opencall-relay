@@ -4,8 +4,8 @@ package com.opencall.relay.online
 object SessionPolicy {
     /** Open iff signed in AND the network is VALIDATED AND (the app is in the foreground OR a call is active).
      *  Otherwise FCM covers wake-ups. */
-    fun shouldBeOpen(signedIn: Boolean, validated: Boolean, foreground: Boolean, callActive: Boolean, pushWake: Boolean = false): Boolean =
-        signedIn && validated && (foreground || callActive || pushWake)
+    fun shouldBeOpen(signedIn: Boolean, validated: Boolean, foreground: Boolean, callActive: Boolean, pushWake: Boolean = false, gateway: Boolean = false): Boolean =
+        signedIn && validated && (foreground || callActive || pushWake || gateway)
 
     /** Exponential backoff 1,2,4,8,16,32,60,60... seconds (+ up to [jitterMs] jitter, injected for tests). */
     fun backoffMs(attempt: Int, jitterMs: Long = 0L): Long {
