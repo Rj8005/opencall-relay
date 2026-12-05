@@ -2819,6 +2819,10 @@ class OfflineMediaTransport(
     // shortId()) when no verified name is known yet, not the full 16-hex-char id.
     private fun nameFor(nodeId: Long): String = knownNames[nodeId] ?: MeshFrame.hex(nodeId).takeLast(6)
 
+    /** A2.2: nodeId -> @username, only for peers whose HELLO device cert verified. */
+    private val verifiedHandles = ConcurrentHashMap<Long, String>()
+    fun verifiedHandleFor(nodeId: Long): String? = verifiedHandles[nodeId]
+
     // ── PHASE 3B: group calls ──────────────────────────────────────────────────
 
     private data class PendingGroupInvite(val callId: Long, val mode: GroupCallMode, val initiatorId: Long)
@@ -4067,13 +4071,16 @@ class OfflineMediaTransport(
         // pre-existing name field — see MeshSigner.decodeHelloInner's doc
         // for why an older peer parsing THIS payload safely ignores it.
         val capabilities = CAP_FRAME_AGE or CAP_SIMULCAST
-        val buf = ByteBuffer.allocate(8 + 1 + pubkey.size + 1 + nameBytes.size + 1)
+        // A2.2: optional trailing device cert (account key signs this mesh key) — old peers stop at caps.
+        val certBytes = com.opencall.relay.online.DeviceCert.current(context)?.let { HelloCert.encode(it) } ?: ByteArray(0)
+        val buf = ByteBuffer.allocate(8 + 1 + pubkey.size + 1 + nameBytes.size + 1 + certBytes.size)
         buf.putLong(localNodeId)
         buf.put(MeshFrame.VERSION)
         buf.put(pubkey)
         buf.put(nameBytes.size.toByte())
         buf.put(nameBytes)
         buf.put(capabilities.toByte())
+        buf.put(certBytes)
         return meshSigner.signIfNeeded(MeshFrame.BROADCAST_ID, TYPE_HELLO, buf.array())
     }
 
@@ -4101,7 +4108,11 @@ class OfflineMediaTransport(
             handlePeerDisconnected(link, "Update the app on both phones", retryable = false)
             return
         }
-        val name = decoded.name.ifEmpty { MeshFrame.hex(peerId) }
+        // A2.2: show @username only when the device cert verifies against THIS HELLO's mesh pubkey.
+        val handle = HelloCert.verifiedUsername(decoded.cert, decoded.pubkey)
+        if (handle != null) verifiedHandles[peerId] = handle else verifiedHandles.remove(peerId)
+        val baseName = decoded.name.ifEmpty { MeshFrame.hex(peerId) }
+        val name = if (handle != null && !baseName.contains("@$handle")) "$baseName (@$handle)" else baseName
 
         if (link.nodeId != MeshFrame.PENDING_ID) return // already resolved — stray duplicate
 

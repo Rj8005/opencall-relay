@@ -159,7 +159,8 @@ class MeshSigner(
                 // control flow (there is no "reject extra trailing bytes"
                 // check anywhere above or below this line).
                 val capabilities = if (buf.remaining() >= 1) buf.get().toInt() and 0xFF else 0
-                DecodedHello(nodeId, version, pubkey, String(nameBytes, Charsets.UTF_8), capabilities)
+                val tail = ByteArray(buf.remaining()).also { buf.get(it) }
+                DecodedHello(nodeId, version, pubkey, String(nameBytes, Charsets.UTF_8), capabilities, HelloCert.decode(tail))
             } catch (e: Exception) {
                 null
             }
@@ -459,7 +460,9 @@ class MeshSigner(
         val protocolVersion: Byte,
         val pubkey: ByteArray,
         val name: String,
-        val capabilities: Int = 0
+        val capabilities: Int = 0,
+        /** A2.2: optional device cert trailing the caps byte (null for old peers or when absent). */
+        val cert: HelloCert.Cert? = null
     )
 
     /** HELLO needs its OWN verification path, not [verifyIncoming]'s — that
