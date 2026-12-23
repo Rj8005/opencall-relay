@@ -74,7 +74,7 @@ class OnlineMessageStore private constructor(context: Context) {
     fun attachmentFile(id: String) = File(dir, "$id.bin")
 
     /** Incoming messages whose read receipt has not been sent yet (oldest first), newest [max] only. */
-    fun unreceipted(peer: String? = null, max: Int = 200): List<Msg> = synchronized(lock) {
+    fun unreceipted(peer: String? = null, max: Int = Int.MAX_VALUE): List<Msg> = synchronized(lock) {
         items.filter { !it.outgoing && it.read && !it.rcptSent && (peer == null || it.thread == peer) }.sortedBy { it.tsSec }.takeLast(max)
     }
     fun markReceiptSent(ids: Collection<String>) = ids.forEach { id -> update(id) { it.copy(rcptSent = true) } }

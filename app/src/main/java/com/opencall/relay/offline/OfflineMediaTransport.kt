@@ -402,6 +402,9 @@ class OfflineMediaTransport(
         // instance; [start] registers the new one, [stop] unregisters itself.
         @Volatile private var activeInstance: OfflineMediaTransport? = null
 
+        /** A16: true while a mesh transport is running, i.e. a send without uplink would go through the mesh. */
+        fun meshActive(): Boolean = activeInstance != null
+
         /** B5: used by the online stack (no Activity reference needed). */
         fun sendBridgedMsgActive(envelopeJson: String): Boolean = activeInstance?.sendBridgedMsg(envelopeJson) ?: false
         fun announceTwinLinkActive(l: GatewayWire.Link, remoteKey: ByteArray, remoteEpoch: Int) { activeInstance?.announceTwinLink(l, remoteKey, remoteEpoch) }

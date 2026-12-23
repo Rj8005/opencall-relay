@@ -69,6 +69,8 @@ class OnlineMessaging private constructor(context: Context) {
             ?: return TOO_LARGE
         val msg = OnlineMessageStore.Msg(built.id, rec.ocp, acct.ocp, tsMs / 1000, kind, text, durationMs, true,
             OnlineMsg.State.SENDING, true, built.json)
+        bridgeBlock(built.json.toByteArray(Charsets.UTF_8).size,
+            session.state == OnlineSession.State.REGISTERED, com.opencall.relay.offline.OfflineMediaTransport.meshActive())?.let { return it }
         if (audio != null) store.voiceFile(built.id).writeBytes(audio)
         store.add(msg)
         trySend(msg)
@@ -184,18 +186,23 @@ class OnlineMessaging private constructor(context: Context) {
         val rec = (DirectoryClient.keyLookup(peer) as? DirectoryClient.Lookup.Found)?.record
         val key = rec?.msgKeyHex
         if (rec == null || key == null || !rec.msgKeyVerified) { Log.d("OnlineMessaging", "read receipts waiting: no verified key for the peer right now"); return }
-        val sent = ArrayList<String>()
-        for (m in pending) {
-            val b = OnlineMsg.build(acct.key, peer, OnlineMsg.Kind.RECEIPT, OnlineMsg.receiptPlain(m.id), AccountCrypto.unhex(key)) ?: continue
-            if (!session.send(LinkedHashMap(b.fields))) break          // socket down: the rest wait for the next connect
-            sent.add(m.id)
-        }
-        store.markReceiptSent(sent)
+        // A17: ONE receipt per thread, for the newest message only; the older ones are covered by it and marked done too.
+        val newest = receiptTarget(pending) ?: return
+        val b = OnlineMsg.build(acct.key, peer, OnlineMsg.Kind.RECEIPT, OnlineMsg.receiptPlain(newest.id), AccountCrypto.unhex(key)) ?: return
+        if (!session.send(LinkedHashMap(b.fields))) return            // socket down: retried on the next connect
+        store.markReceiptSent(pending.map { it.id })
     }
 
     companion object {
+        /** A17: the single message a thread's read receipt refers to (newest). */
+        fun receiptTarget(pending: List<OnlineMessageStore.Msg>): OnlineMessageStore.Msg? = pending.maxByOrNull { it.tsSec }
         const val DIRECTORY_UNREACHABLE = "Directory unreachable, message not sent"
         const val TOO_LARGE = "Message too large (max 256 KB)"
+        const val TOO_LARGE_FOR_GATEWAY = "Too large to send through the gateway, max 64 KB"
+        /** A16: without a direct uplink a mesh phone can only send via BRIDGED_MSG, which carries at most
+         *  [com.opencall.relay.offline.GatewayWire.MAX_BRIDGED_BYTES]. Null = ok; direct sends keep the 256 KB limit. */
+        fun bridgeBlock(envelopeBytes: Int, directUplink: Boolean, meshActive: Boolean): String? =
+            if (!directUplink && meshActive && envelopeBytes > com.opencall.relay.offline.GatewayWire.MAX_BRIDGED_BYTES) TOO_LARGE_FOR_GATEWAY else null
         private val SIGNALS = setOf("msg", "receipt", "msg_sent", "msg_queued", "msg_dup", "msg_error")
         /** server msg_error reasons that a retry cannot fix (offline_unavailable can, so it stays queued). */
         private val PERMANENT_ERRORS = setOf("bad_id", "bad_from", "bad_to", "bad_ts", "bad_kind", "bad_ct", "bad_sig", "too_large", "from_mismatch", "groups_unsupported")
