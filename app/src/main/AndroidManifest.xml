@@ -97,10 +97,10 @@
         android:theme="@style/Theme.OpenCallRelay">
 
         <!-- A8.2: this app is designed for very low bandwidth — text-first, thin-pipe voice, and text-only on a satellite / bandwidth-constrained link
-             (see online/ThinPipe). Declared so a satellite-capable platform may leave this app's data on. -->
+             (see online/ThinPipe). Declared so a satellite-capable platform may leave this app's data on; the value is this app's package name. -->
         <meta-data
             android:name="android.telephony.PROPERTY_SATELLITE_DATA_OPTIMIZED"
-            android:value="true" />
+            android:value="com.opencall.relay" />
 
         <!-- PART 2.2: targeting API 36 means every android:screenOrientation
              below is IGNORED on displays with smallest width >= 600dp (this

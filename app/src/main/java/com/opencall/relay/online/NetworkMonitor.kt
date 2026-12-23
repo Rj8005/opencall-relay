@@ -72,14 +72,26 @@ class NetworkMonitor private constructor(context: Context) {
         private const val TRANSPORT_SATELLITE = 10
         private const val CAP_NOT_BANDWIDTH_CONSTRAINED = 37
 
-        fun fromCaps(caps: NetworkCapabilities): State {
-            val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            val metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-            val satellite = Build.VERSION.SDK_INT >= 31 && try { caps.hasTransport(TRANSPORT_SATELLITE) } catch (_: Exception) { false }
-            val constrained = satellite ||
-                (Build.VERSION.SDK_INT >= 34 && !caps.hasCapability(CAP_NOT_BANDWIDTH_CONSTRAINED))
-            return State(validated, metered, constrained, satellite)
+        fun fromCaps(caps: NetworkCapabilities): State = stateFor(
+            hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+            hasValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            notMetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+            sdkInt = Build.VERSION.SDK_INT,
+            satelliteTransport = Build.VERSION.SDK_INT >= 31 && try { caps.hasTransport(TRANSPORT_SATELLITE) } catch (_: Exception) { false },
+            notBandwidthConstrained = caps.hasCapability(CAP_NOT_BANDWIDTH_CONSTRAINED)
+        )
+
+        /** Pure (no Android types) — the whole capabilities -> state mapping, unit-tested:
+         *  - validated  = INTERNET and VALIDATED (the network has actually reached the internet)
+         *  - metered    = NOT_METERED is missing
+         *  - satellite  = the satellite transport is present (only trusted from API 31 up, where it can be queried)
+         *  - constrained = satellite, or (API 34+) NOT_BANDWIDTH_CONSTRAINED is missing — below API 34 the capability does not
+         *    exist, so its absence says nothing and must not make every network look constrained. */
+        fun stateFor(hasInternet: Boolean, hasValidated: Boolean, notMetered: Boolean, sdkInt: Int,
+                     satelliteTransport: Boolean, notBandwidthConstrained: Boolean): State {
+            val satellite = sdkInt >= 31 && satelliteTransport
+            val constrained = satellite || (sdkInt >= 34 && !notBandwidthConstrained)
+            return State(hasInternet && hasValidated, !notMetered, constrained, satellite)
         }
     }
 }
