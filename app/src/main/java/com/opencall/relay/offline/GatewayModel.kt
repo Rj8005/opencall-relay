@@ -9,10 +9,13 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object GatewayModel {
     const val TYPE_GW_ANNOUNCE: Byte = 45
-    const val ANNOUNCE_INTERVAL_MS = 10_000L
-    /** An announce older than this no longer counts. One interval + 1 s of slack; an explicit "uplink lost" announce is sent
-     *  immediately, so only a SILENT failure (phone dies / leaves) takes this long to fail over. */
-    const val STALE_MS = 11_000L
+    const val ANNOUNCE_INTERVAL_MS = 3_000L
+    /** An announce older than this no longer counts: two intervals (one lost announce is tolerated) + 0.5 s of slack. An
+     *  explicit "uplink lost" announce is sent immediately, so only a SILENT failure (phone dies / leaves) takes this long. */
+    const val STALE_MS = 6_500L
+    /** Worst case from a gateway's last announce to every other phone electing a replacement: the announce goes stale
+     *  after [STALE_MS] and the next election step runs at most one [ANNOUNCE_INTERVAL_MS] later. Must stay <= 10 s. */
+    const val WORST_CASE_FAILOVER_MS = STALE_MS + ANNOUNCE_INTERVAL_MS
     const val RTT_UNKNOWN = 0xFFFF
 
     /** [optIn, uplink, metered, charging] in one flags byte, then battery %, then RTT ms (u16, 0xFFFF = unknown). */

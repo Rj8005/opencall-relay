@@ -95,4 +95,52 @@ class GatewayModelTest {
         listOf("b", "c", "d", "e").forEach { g.firstTime(it, 2_001L) }
         assertTrue(g.firstTime("a", 2_002L))   // evicted by capacity
     }
+
+    // ── A6: failover timing (<= 10 s) and election scoring ──────────────────
+
+    @Test fun `worst-case failover bound is at most 10 seconds`() {
+        assertEquals(GatewayModel.STALE_MS + GatewayModel.ANNOUNCE_INTERVAL_MS, GatewayModel.WORST_CASE_FAILOVER_MS)
+        assertTrue(GatewayModel.WORST_CASE_FAILOVER_MS <= 10_000L)
+    }
+
+    @Test fun `one lost announce does not cause a failover`() {
+        // two intervals pass without hearing the active (one announce lost) — it must still count
+        assertTrue(2 * GatewayModel.ANNOUNCE_INTERVAL_MS < GatewayModel.STALE_MS)
+        val t = GatewayModel.Tracker()
+        t.update(1, a(battery = 90), 0L); t.update(2, a(battery = 60), 0L)
+        assertEquals(1L, t.result(2 * GatewayModel.ANNOUNCE_INTERVAL_MS).active)
+    }
+
+    @Test fun `a silently dead active is replaced within 10 s whatever the phase of the survivor's election step`() {
+        val step = GatewayModel.ANNOUNCE_INTERVAL_MS
+        for (phase in 0 until step step 250L) {
+            val t = GatewayModel.Tracker()
+            // phone 1 (best) last announced at t=0 then died; phone 2 keeps announcing every interval and re-elects every step
+            t.update(1, a(battery = 90), 0L)
+            var now = phase
+            var failedOverAt = -1L
+            while (now <= 20_000L) {
+                t.update(2, a(battery = 60), now)
+                if (t.result(now).active == 2L) { failedOverAt = now; break }
+                now += step
+            }
+            assertTrue("phase $phase: failed over at $failedOverAt", failedOverAt in 0..10_000L)
+        }
+    }
+
+    @Test fun `a standby that is already known takes over the instant the active announces uplink loss`() {
+        val t = GatewayModel.Tracker()
+        t.update(1, a(battery = 90), 0L); t.update(2, a(battery = 60), 0L)
+        assertEquals(2L, t.result(100L).standby)
+        t.update(1, a(uplink = false, battery = 90), 200L)
+        assertEquals(2L, t.result(200L).active)
+    }
+
+    @Test fun `scoring order is unmetered, then charging, then battery, then RTT`() {
+        assertTrue(GatewayModel.score(a(metered = false, battery = 1)) > GatewayModel.score(a(metered = true, charging = true, battery = 100, rtt = 1)))
+        assertTrue(GatewayModel.score(a(charging = true, battery = 1)) > GatewayModel.score(a(charging = false, battery = 100)))
+        assertTrue(GatewayModel.score(a(battery = 80)) > GatewayModel.score(a(battery = 79, rtt = 1)))
+        assertTrue(GatewayModel.score(a(rtt = 50)) > GatewayModel.score(a(rtt = 400)))
+        assertTrue("unknown RTT scores below any known RTT", GatewayModel.score(a(rtt = 900)) > GatewayModel.score(a(rtt = -1)))
+    }
 }

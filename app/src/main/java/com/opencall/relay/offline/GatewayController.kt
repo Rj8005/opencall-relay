@@ -12,7 +12,7 @@ import com.opencall.relay.online.OnlineSession
 import org.json.JSONObject
 
 /**
- * A5.3-A5.7 / A8.3: the Android side of the gateway. Every opted-in phone announces (GW_ANNOUNCE, every 10 s); all phones
+ * A5.3-A5.7 / A8.3: the Android side of the gateway. Every opted-in phone announces (GW_ANNOUNCE, every 3 s); all phones
  * run the same [GatewayModel.pick] so they agree on one active gateway + one standby. The ACTIVE gateway keeps the signal
  * WebSocket (its own account identity), says gw_hello / gw_reach, tunnels mesh frames over twin links unchanged (one TTL
  * hop, never video) and uploads BRIDGED_MSG envelopes as they are. It NEVER signs as the author of anything it relays.

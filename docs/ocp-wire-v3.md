@@ -747,9 +747,9 @@ GROUP_KEY to every member as soon as its link resolves, and issues **epoch+1 to 
 
 All four are signed. 45 and 46 are plaintext; 47 and 50 are group-key encrypted. Gateway vectors: the codecs are covered by `GatewayModelTest` / `GatewayWireTest` (no byte vectors: nothing there depends on a cipher).
 
-- **45 GW_ANNOUNCE** (every 10 s, broadcast, only from phones that opted in; one immediate announce with `optIn = 0` when stopping): 4 bytes
+- **45 GW_ANNOUNCE** (every 3 s, broadcast, only from phones that opted in; one immediate announce with `optIn = 0` when stopping): 4 bytes
   `[flags u8: 1 optIn, 2 uplink, 4 metered, 8 charging][battery u8 0..100][rttMs u16 BE, 0xFFFF = unknown]`. Every phone ranks the fresh announces
-  (older than 11 s are ignored): eligible = optIn && uplink; score = unmetered (+1 000 000), charging (+100 000), battery×500, RTT bonus (≤1 000);
+  (older than 6.5 s are ignored; worst-case silent failover 6.5 s + one 3 s election step = 9.5 s): eligible = optIn && uplink; score = unmetered (+1 000 000), charging (+100 000), battery×500, RTT bonus (≤1 000);
   ties → lowest nodeId; the first is ACTIVE, the second STANDBY; the current active keeps its seat unless beaten by more than 5 000.
 - **46 TWIN_LINK**: `[linkIdLen u8][linkId][groupA 8][groupB 8][pubA 32][pubB 32][sigA 64][sigB 64]`; both signatures are Ed25519 by the admins' MESH
   keys over `"ocp-twin-v1|<linkId>|<groupA>|<groupB>"` (group ids are the admin nodeIds as 16 hex digits; each group id must equal SHA-256(pub)[0..8] of the key that
