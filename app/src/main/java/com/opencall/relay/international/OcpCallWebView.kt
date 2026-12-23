@@ -59,12 +59,31 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
             val u = url.lowercase()
             return u == "https://opencall.space" || u.startsWith("https://opencall.space/") || u.startsWith("https://opencall.space?") || u.startsWith("https://opencall.space#")
         }
+
+        /** The marker the dial script returns when the page has no `window.ocpDial` function. */
+        const val DIAL_FN_MISSING = "missing"
+
+        /** Pure: the script [dial] runs. Returns the string [DIAL_FN_MISSING] when the page has no `ocpDial`; otherwise
+         *  it calls it (fire and forget) and returns "ok". [quotedNumber] must already be a JSON string literal. */
+        fun dialScript(quotedNumber: String): String =
+            "(typeof window.ocpDial==='function')?(window.ocpDial($quotedNumber),'ok'):'$DIAL_FN_MISSING'"
+
+        /** Pure: true when [evaluateJavascript]'s result for [dialScript] says the page has no `ocpDial` function. */
+        fun isDialFunctionMissing(jsResult: String?): Boolean = jsResult == "\"$DIAL_FN_MISSING\""
     }
 
     // PART 2B: set by [resolveLoadUrl] on every (re)load — whether the URL
     // we asked for actually carried the app-mode query string, so
     // [injectAppModeSafetyNet] only ever runs when it's meaningful.
     private var appModeActive = false
+
+    /** True only between a successful main-frame load of the opencall.space page and the next navigation start.
+     *  [dial] never fires before this — a half-loaded page may not have defined `window.ocpDial` yet. */
+    @Volatile private var pageReady = false
+
+    /** Called (main thread) when the page loaded but has no `window.ocpDial`. The call is NOT placed and never falls
+     *  back to the SIM. */
+    var onDialFunctionMissing: (() -> Unit)? = null
 
     // PART 0: same Activity-alive guard as every other permission-result
     // path in this app — see PhoneTabController's own doc for why.
@@ -130,6 +149,7 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 mainFrameFailed = false
+                pageReady = false
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -164,6 +184,7 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 if (!mainFrameFailed) {
+                    pageReady = isDialTarget(url)
                     if (appModeActive) injectAppModeSafetyNet(view)
                     onLoadSucceeded()
                 }
@@ -317,9 +338,14 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
      *  number embedded as a JSON string, never the other way round. Returns false when not possible right now. */
     fun dial(number: String): Boolean {
         val wv = webViewRef ?: return false
-        if (!isDialTarget(wv.url)) return false
+        if (!pageReady || !isDialTarget(wv.url)) return false
         if (!number.matches(Regex("^[0-9+*#() -]{1,32}$"))) return false
-        wv.evaluateJavascript("(typeof window.ocpDial==='function')?window.ocpDial(" + org.json.JSONObject.quote(number) + "):false", null)
+        wv.evaluateJavascript(dialScript(org.json.JSONObject.quote(number))) { result ->
+            if (isDialFunctionMissing(result)) {
+                android.util.Log.w("OcpCallWebView", "A3: window.ocpDial is missing on the page — call not placed")
+                onDialFunctionMissing?.invoke()
+            }
+        }
         return true
     }
 

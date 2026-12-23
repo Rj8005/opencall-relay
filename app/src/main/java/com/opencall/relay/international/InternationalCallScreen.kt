@@ -19,7 +19,11 @@ import com.opencall.relay.R
  */
 class InternationalCallScreen(private val activity: AppCompatActivity, private val contentFrame: FrameLayout) {
 
-    private val webView = OcpCallWebView(activity)
+    private val webView = OcpCallWebView(activity).also { wv ->
+        wv.onDialFunctionMissing = {
+            android.widget.Toast.makeText(activity, "OpenCall dialer isn't available on the page — call not placed. Reload the International tab.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     private lateinit var errorOverlay: android.view.View
     private var started = false
 
@@ -42,7 +46,13 @@ class InternationalCallScreen(private val activity: AppCompatActivity, private v
             root.addView(buildErrorOverlay("No internet connection"), matchParent())
         } else {
             val webViewView = webView.build(
-                onLoadFailed = { showError("Couldn't load OpenCall") },
+                onLoadFailed = {
+                    showError("Couldn't load OpenCall")
+                    if (pendingDial != null) {
+                        pendingDial = null
+                        android.widget.Toast.makeText(activity, "Couldn't load OpenCall — call not placed", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
                 onLoadSucceeded = { hideError(); pendingDial?.let { n -> pendingDial = null; webView.dial(n) } }
             )
             root.addView(webViewView, matchParent())

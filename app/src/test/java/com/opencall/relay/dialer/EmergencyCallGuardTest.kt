@@ -74,6 +74,25 @@ class EmergencyCallGuardTest {
     fun `112 is recognized`() = assertTrue(EmergencyCallGuard.isEmergencyNumberStatic("112"))
 
     @Test
+    fun `999 is recognized`() = assertTrue(EmergencyCallGuard.isEmergencyNumberStatic("999"))
+
+    @Test
+    fun `911 is recognized`() = assertTrue(EmergencyCallGuard.isEmergencyNumberStatic("911"))
+
+    @Test
+    fun `every number the A3 spec names is recognized, however it is typed`() {
+        listOf("112", "911", "999", "100", "101", "102", "108").forEach { n ->
+            assertTrue("$n", EmergencyCallGuard.isEmergencyNumberStatic(n))
+            assertTrue("$n with spaces", EmergencyCallGuard.isEmergencyNumberStatic(" ${n[0]} ${n.substring(1)} "))
+        }
+    }
+
+    @Test
+    fun `a number that merely starts with an emergency number is not one`() {
+        listOf("1120", "9111", "9990", "1000", "1080").forEach { assertFalse(it, EmergencyCallGuard.isEmergencyNumberStatic(it)) }
+    }
+
+    @Test
     fun `100 is recognized`() = assertTrue(EmergencyCallGuard.isEmergencyNumberStatic("100"))
 
     @Test
