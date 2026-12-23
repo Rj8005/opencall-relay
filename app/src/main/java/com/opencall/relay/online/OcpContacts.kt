@@ -19,16 +19,63 @@ object OcpContacts {
         data class Address(val ocp: String) : Target()
     }
 
-    /** "@alice", "alice", "ocp:<64hex>" (also inside a link such as https://opencall.space/u?... or a QR payload). */
+    /** S12 parse result: at least one of [ocp] / [username] is set. */
+    data class Parsed(val ocp: String?, val username: String?)
+
+    private val OCP_RE = Regex("^ocp:[0-9a-f]{64}$", RegexOption.IGNORE_CASE)
+    private val NAME_RE = Regex("^[a-z0-9_]{3,20}$")
+
+    /** S12 writer: "ocp://contact?o=<ocp>&u=<username>" — no keys (the reader resolves them through the directory). `u` is left out
+     *  when there is no valid username. Same bytes as pwa/ocp-route.js contactLink (the ocp is percent-encoded, so "ocp%3A…"). */
+    fun contactLink(ocp: String, username: String?): String? {
+        if (!OCP_RE.matches(ocp)) return null
+        val u = username?.trim()?.trimStart('@')?.lowercase()
+        return "ocp://contact?o=" + java.net.URLEncoder.encode(ocp.lowercase(), "UTF-8") +
+            (if (u != null && NAME_RE.matches(u)) "&u=" + java.net.URLEncoder.encode(u, "UTF-8") else "")
+    }
+
+    /** Same rules as pwa/ocp-route.js parseContact: S12, plus the older formats https://<host>/?add=<@name|ocp>,
+     *  https://<host>/u/<name>, a bare "ocp:<64 hex>", "@name" or "name". Null when nothing usable. */
+    fun parseContact(raw: String): Parsed? {
+        var s = raw.trim()
+        if (s.regionMatches(0, "ocp://contact?", 0, 14, ignoreCase = true)) {
+            val q = queryMap(s.substring(14))
+            val o = (q["o"] ?: "").trim().lowercase()
+            val u = (q["u"] ?: "").trimStart('@').trim().lowercase()
+            val ocp = o.takeIf { OCP_RE.matches(it) }
+            val name = u.takeIf { NAME_RE.matches(it) }
+            return if (ocp != null || name != null) Parsed(ocp, name) else null
+        }
+        if (s.startsWith("http://", true) || s.startsWith("https://", true)) {
+            s = try {
+                val uri = java.net.URI(s)
+                val add = queryMap(uri.rawQuery ?: "")["add"]
+                val p = Regex("^/u/([a-z0-9_]{3,20})/?$", RegexOption.IGNORE_CASE).find(uri.path ?: "")
+                add ?: p?.groupValues?.get(1) ?: ""
+            } catch (_: Exception) { return null }
+        }
+        s = s.trim()
+        if (OCP_RE.matches(s)) return Parsed(s.lowercase(), null)
+        val name = s.trimStart('@').lowercase()
+        return if (NAME_RE.matches(name)) Parsed(null, name) else null
+    }
+
+    private fun queryMap(q: String): Map<String, String> = q.split('&').filter { it.contains('=') }.associate {
+        val i = it.indexOf('=')
+        java.net.URLDecoder.decode(it.substring(0, i), "UTF-8") to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
+    }
+
+    /** "@alice", "alice", "ocp:<64hex>", an S12 link, or any older link/QR format (an "ocp:<64hex>" inside other text still counts). */
     fun parseTarget(raw: String): Target? {
         val s = raw.trim()
+        parseContact(s)?.let { p -> p.ocp?.let { return Target.Address(it) }; p.username?.let { return Target.Username(it) } }
         Regex("ocp:([0-9a-fA-F]{64})").find(s)?.let { return Target.Address("ocp:" + it.groupValues[1].lowercase()) }
         val u = AccountCrypto.normalizeUsername(s)
         return if (AccountCrypto.isValidUsername(u)) Target.Username(u) else null
     }
 
-    /** The text encoded in "my address" QR codes. */
-    fun addressLink(ocp: String) = ocp
+    /** The text encoded in "my address" QR codes: the S12 link. */
+    fun addressLink(ocp: String, username: String? = null): String = contactLink(ocp, username) ?: ocp
 
     private const val PREFS = "opencall"
     private const val KEY = "ocp_contacts_v1"

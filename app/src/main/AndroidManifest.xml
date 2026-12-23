@@ -156,10 +156,19 @@
             android:screenOrientation="portrait" />
 
         <!-- A2.6: OpenCall contacts (@username / QR). -->
+        <!-- A4: S12 contact links (ocp://contact?o=<ocp>&u=<username>) open the add-contact flow; the user confirms before anything is added. -->
         <activity
             android:name=".online.OcpContactsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ocp" android:host="contact" />
+            </intent-filter>
+        </activity>
 
         <!-- A3.1: one online conversation. -->
         <activity

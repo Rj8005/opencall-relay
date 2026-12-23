@@ -51,4 +51,46 @@ class OcpContactsTest {
         assertNull(DirectoryClient.parse(JSONObject().put("ocp", "ocp:xyz")))
         assertFalse(DirectoryClient.parse(JSONObject().put("ocp", acct.ocp))!!.msgKeyVerified)
     }
+
+    // ── S12 contact link / QR ────────────────────────────────────────────────
+    private val bobOcp = "ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+
+    @Test fun `S12 writer emits exactly ocp-contact with an encoded ocp and the username`() {
+        assertEquals("ocp://contact?o=ocp%3Aa09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0&u=bob", OcpContacts.contactLink(bobOcp, "bob"))
+        assertEquals("ocp://contact?o=ocp%3Aa09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0&u=bob", OcpContacts.contactLink(bobOcp.uppercase().replace("OCP:", "ocp:"), "@Bob"))
+        assertEquals("ocp://contact?o=ocp%3Aa09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0", OcpContacts.contactLink(bobOcp, null))
+        assertEquals("no username: u is left out", OcpContacts.contactLink(bobOcp, "x!"), OcpContacts.contactLink(bobOcp, ""))
+        assertNull(OcpContacts.contactLink("ocp:short", "bob"))
+        assertEquals(OcpContacts.contactLink(bobOcp, "bob"), OcpContacts.addressLink(bobOcp, "bob"))
+    }
+
+    @Test fun `S12 reader round trips the writer, with or without a username`() {
+        assertEquals(OcpContacts.Parsed(bobOcp, "bob"), OcpContacts.parseContact(OcpContacts.contactLink(bobOcp, "bob")!!))
+        assertEquals(OcpContacts.Parsed(bobOcp, null), OcpContacts.parseContact(OcpContacts.contactLink(bobOcp, null)!!))
+        assertEquals(OcpContacts.Target.Address(bobOcp), OcpContacts.parseTarget(OcpContacts.contactLink(bobOcp, "bob")!!))
+        assertEquals(OcpContacts.Target.Address(bobOcp), OcpContacts.parseTarget("OCP://CONTACT?o=" + bobOcp.replace(":", "%3A")))   // an unescaped ':' works too
+        assertEquals(OcpContacts.Target.Address(bobOcp), OcpContacts.parseTarget("ocp://contact?o=$bobOcp&u=bob"))
+    }
+
+    @Test fun `S12 with a bad address falls back to the username, and junk is null`() {
+        assertEquals(OcpContacts.Parsed(null, "bob"), OcpContacts.parseContact("ocp://contact?o=ocp:zz&u=bob"))
+        assertNull(OcpContacts.parseContact("ocp://contact?o=ocp:zz&u=!"))
+        assertNull(OcpContacts.parseContact("ocp://contact"))
+        assertNull(OcpContacts.parseContact("ocp://contact?"))
+    }
+
+    @Test fun `older formats are still read`() {
+        assertEquals(OcpContacts.Parsed(null, "bob"), OcpContacts.parseContact("https://opencall.space/?add=@bob"))
+        assertEquals(OcpContacts.Parsed(bobOcp, null), OcpContacts.parseContact("https://opencall.space/?add=$bobOcp"))
+        assertEquals(OcpContacts.Parsed(null, "bob"), OcpContacts.parseContact("https://example.org/u/bob"))
+        assertEquals(OcpContacts.Parsed(null, "bob"), OcpContacts.parseContact("https://example.org/u/bob/"))
+        assertEquals(OcpContacts.Parsed(bobOcp, null), OcpContacts.parseContact(bobOcp.uppercase().replace("OCP:", "ocp:")))
+        assertEquals(OcpContacts.Parsed(null, "bob"), OcpContacts.parseContact(" @Bob "))
+        assertEquals(OcpContacts.Parsed(null, "bob_1"), OcpContacts.parseContact("bob_1"))
+        assertNull(OcpContacts.parseContact("https://example.org/nothing"))
+        assertNull(OcpContacts.parseContact("+14155550100"))
+        // the pre-S12 Android QR (a bare address) and an address buried in other text
+        assertEquals(OcpContacts.Target.Address(bobOcp), OcpContacts.parseTarget(bobOcp))
+        assertEquals(OcpContacts.Target.Address(bobOcp), OcpContacts.parseTarget("https://opencall.space/u?a=$bobOcp"))
+    }
 }

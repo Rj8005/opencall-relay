@@ -38,6 +38,17 @@ class OcpContactsActivity : Activity() {
         root.addView(list)
         setContentView(ScrollView(this).apply { addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) })
         refresh()
+        handleLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleLink(intent) }
+
+    /** A tapped / scanned ocp://contact link (S12): resolved through the directory, then the user confirms before it is added. */
+    private fun handleLink(i: Intent?) {
+        if (i?.action != Intent.ACTION_VIEW) return
+        val link = i.data?.toString() ?: return
+        i.data = null
+        addFrom(link, confirm = true)
     }
 
     private fun refresh() {
@@ -60,17 +71,24 @@ class OcpContactsActivity : Activity() {
 
     private fun addTyped() = addFrom(input.text.toString())
 
-    private fun addFrom(raw: String) {
+    private fun addFrom(raw: String, confirm: Boolean = false) {
         val target = OcpContacts.parseTarget(raw)
         if (target == null) { Toast.makeText(this, "Enter an @username or an ocp: address", Toast.LENGTH_LONG).show(); return }
         Toast.makeText(this, "Looking up…", Toast.LENGTH_SHORT).show()
         Thread({
-            val rec = OcpContacts.resolve(target)
+            val found = OcpContacts.resolveLookup(target)
             runOnUiThread {
-                if (rec == null) { Toast.makeText(this, "Not found in the directory", Toast.LENGTH_LONG).show(); return@runOnUiThread }
-                OcpContacts.add(this, OcpContacts.Contact(rec.ocp, rec.username, rec.username ?: ""))
-                input.setText("")
-                refresh()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val rec = (found as? DirectoryClient.Lookup.Found)?.record
+                if (rec == null) {
+                    val msg = if (found is DirectoryClient.Lookup.Unreachable) "Directory unreachable — try again" else "Not found in the directory"
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); return@runOnUiThread
+                }
+                val contact = OcpContacts.Contact(rec.ocp, rec.username, rec.username ?: "")
+                val add = { OcpContacts.add(this, contact); input.setText(""); refresh() }
+                if (confirm) android.app.AlertDialog.Builder(this).setTitle("Add contact?").setMessage(contact.label + "\n" + rec.ocp)
+                    .setPositiveButton("Add") { _, _ -> add() }.setNegativeButton("Cancel", null).show()
+                else add()
             }
         }, "OcpLookup").start()
     }
@@ -89,7 +107,7 @@ class OcpContactsActivity : Activity() {
     private fun showMine() {
         val acct = OnlineAccount.get(this)
         if (acct == null) { Toast.makeText(this, "Sign in to an online account first", Toast.LENGTH_LONG).show(); return }
-        val img = ImageView(this).apply { setImageBitmap(ShareQrBuilder.render(OcpContacts.addressLink(acct.ocp), 720)) }
+        val img = ImageView(this).apply { setImageBitmap(ShareQrBuilder.render(OcpContacts.addressLink(acct.ocp, acct.username), 720)) }
         android.app.AlertDialog.Builder(this).setTitle(acct.username?.let { "@$it" } ?: "My address")
             .setMessage(acct.ocp).setView(img).setPositiveButton("Close", null).show()
     }
