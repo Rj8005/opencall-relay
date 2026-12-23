@@ -759,7 +759,7 @@ All four are signed. 45 and 46 are plaintext; 47 and 50 are group-key encrypted.
   account key signed `"ocp-device-v1|<meshPubHex>|<ocp>|<issued>"`. The remote group's KEY is included because frames tunneled across a link stay encrypted under their
   origin group's key; only OUR admin may update it (it learned it face to face on the link tokens).
 - **50 BRIDGED_MSG**: the payload is the online `msg` envelope's UTF-8 JSON, **unchanged byte for byte** (≤ 64 KiB). The gateway uploads it as received; the addressee verifies
-  and opens it like any online message. A gateway never signs as the author.
+  and opens it like any online message. A gateway never signs as the author. The envelope is the one of `ocp-compat-v1` (Block S): `ts` in milliseconds, ct sealed with HKDF salt empty and AAD `ocp-msg-v1|<id>|<from>|<to>|<kind>`; vectors in `docs/vectors/android-msg-v1.json` and `pwa-msg-v1.json`. No mesh frame layout changed.
 - **Tunnel** (`mesh_frame {linkId, frame}`): only types {4, 20–24, 35, 41–43, 48, 49, 50} and only broadcast or remote-addressed frames; never video/audio (1, 2, 3, 37–40);
   the tunnel costs 1 TTL (a frame with ttl ≤ 1 is not tunneled); a loop guard remembers every tunneled payload for 2 minutes so frames never ping-pong.
 

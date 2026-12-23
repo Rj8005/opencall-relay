@@ -132,37 +132,53 @@ object AccountCrypto {
     fun msgKeySigText(x25519Hex: String, ocp: String, issued: Long) = "ocp-msgkey-v1|$x25519Hex|$ocp|$issued"
     fun deviceCertText(meshPubHex: String, ocp: String, issued: Long) = "ocp-device-v1|$meshPubHex|$ocp|$issued"
 
-    // ── HTTP auth (ocp-node) ─────────────────────────────────────────────────
-    fun httpSigText(method: String, path: String, ts: Long, body: String) =
-        "$method\n$path\n$ts\n${sha256Hex(body.toByteArray(Charsets.UTF_8))}"
+    /** S3: the text the account key signs to certify a published message key: "msgkey|<ocp>|<base64 msgKeyPub>". */
+    fun msgKeySigTextV2(ocp: String, msgKeyB64: String) = "msgkey|$ocp|$msgKeyB64"
 
-    // ── sealed box: ephemeral X25519 + recipient msgKey -> HKDF-SHA256("ocp-msg-v1") -> AES-256-GCM ──
-    /** ct = ephemeralPub(32) || nonce(12) || AES-GCM(ciphertext || tag). HKDF salt = ephemeralPub || recipientPub. */
-    fun seal(plaintext: ByteArray, recipientPub: ByteArray, random: SecureRandom = SecureRandom()): ByteArray {
-        val eph = X25519PrivateKeyParameters(random)
+    // ── HTTP auth (ocp-node), S10 ────────────────────────────────────────────
+    /** S10: "<METHOD>\n<path?query>\n<ts ms>\n<sha256hex(body)>" (empty body hashes the empty string). */
+    fun httpSigText(method: String, pathQuery: String, tsMs: Long, body: String) =
+        "$method\n$pathQuery\n$tsMs\n${sha256Hex(body.toByteArray(Charsets.UTF_8))}"
+
+    /** S10: the whole header value, "OCP-Sig ocp=<ocp>,ts=<ms>,sig=<base64>". */
+    fun authHeader(account: AccountKey, method: String, pathQuery: String, body: String, nowMs: Long = System.currentTimeMillis()): String =
+        "OCP-Sig ocp=${account.ocp},ts=$nowMs,sig=${account.signB64(httpSigText(method, pathQuery, nowMs, body))}"
+
+    // ── sealed box (S5): ephemeral X25519 + recipient msgKey -> HKDF-SHA256(empty salt, "ocp-msg-v1") -> AES-256-GCM ──
+    /** S5 AAD: "ocp-msg-v1|<id>|<from>|<to>|<kind>". */
+    fun msgAad(id: String, from: String, to: String, kind: String): ByteArray = "ocp-msg-v1|$id|$from|$to|$kind".toByteArray(Charsets.UTF_8)
+
+    /** ct = ephemeralPub(32) || nonce(12) || AES-GCM(ciphertext || tag16). [ephSeed] / [nonce] are only for test vectors. */
+    fun seal(plaintext: ByteArray, recipientPub: ByteArray, aad: ByteArray, random: SecureRandom = SecureRandom(),
+             ephSeed: ByteArray? = null, nonce: ByteArray? = null): ByteArray {
+        val eph = if (ephSeed != null) X25519PrivateKeyParameters(ephSeed, 0) else X25519PrivateKeyParameters(random)
         val ephPub = eph.generatePublicKey().encoded
-        val key = sealKey(eph, recipientPub, ephPub, recipientPub)
-        val nonce = ByteArray(12).also { random.nextBytes(it) }
+        val key = sealKey(eph, recipientPub)
+        val iv = nonce ?: ByteArray(12).also { random.nextBytes(it) }
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        return ephPub + nonce + c.doFinal(plaintext)
+        c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        c.updateAAD(aad)
+        return ephPub + iv + c.doFinal(plaintext)
     }
 
-    fun open(sealed: ByteArray, recipient: MsgKey): ByteArray {
+    /** Throws (GeneralSecurityException) when the key or the AAD is wrong. */
+    fun open(sealed: ByteArray, recipient: MsgKey, aad: ByteArray): ByteArray {
         require(sealed.size >= 32 + 12 + 16) { "sealed box too short" }
         val ephPub = sealed.copyOfRange(0, 32)
         val nonce = sealed.copyOfRange(32, 44)
-        val key = sealKey(recipient.priv, ephPub, ephPub, recipient.publicKey)
+        val key = sealKey(recipient.priv, ephPub)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+        c.updateAAD(aad)
         return c.doFinal(sealed, 44, sealed.size - 44)
     }
 
-    private fun sealKey(priv: X25519PrivateKeyParameters, otherPub: ByteArray, ephPub: ByteArray, recipientPub: ByteArray): ByteArray {
+    /** HKDF-SHA256(ikm = X25519(priv, otherPub), salt = EMPTY, info = "ocp-msg-v1", 32). */
+    private fun sealKey(priv: X25519PrivateKeyParameters, otherPub: ByteArray): ByteArray {
         val agree = X25519Agreement().apply { init(priv) }
         val shared = ByteArray(agree.agreementSize)
         agree.calculateAgreement(X25519PublicKeyParameters(otherPub, 0), shared, 0)
-        val gen = HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(shared, ephPub + recipientPub, "ocp-msg-v1".toByteArray())) }
+        val gen = HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(shared, ByteArray(0), "ocp-msg-v1".toByteArray())) }
         return ByteArray(32).also { gen.generateBytes(it, 0, 32) }
     }
 

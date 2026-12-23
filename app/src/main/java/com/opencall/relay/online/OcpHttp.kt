@@ -32,13 +32,12 @@ object OcpHttp {
 
     fun warnOnce(key: String, msg: String) { if (warned.add(key)) Log.w("OcpHttp", "$key unavailable: $msg") }
 
-    /** Authenticated request to ocp-node: X-OCP (64-hex pubkey), X-TS, X-SIG over "<METHOD>\n<PATH>\n<TS>\n<sha256hex(body)>". */
+    /** Authenticated request to ocp-node (S10): Authorization: OCP-Sig ocp=<ocp>,ts=<ms>,sig=<base64> over
+     *  "<METHOD>\n<path?query>\n<ts>\n<sha256hex(body)>". [path] includes the query string. */
     fun nodeAuthed(account: AccountCrypto.AccountKey, method: String, path: String, bodyJson: String?): Result {
         val body = bodyJson ?: ""
-        val ts = System.currentTimeMillis() / 1000
-        val sig = account.signB64(AccountCrypto.httpSigText(method, path, ts, body))
         val req = Request.Builder().url(NODE + path)
-            .header("X-OCP", account.ocp.removePrefix("ocp:")).header("X-TS", ts.toString()).header("X-SIG", sig)
+            .header("Authorization", AccountCrypto.authHeader(account, method, path, body))
             .method(method, if (method == "GET") null else body.toRequestBody(JSON)).build()
         return exec(req, "$method $path")
     }

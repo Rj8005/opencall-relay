@@ -87,11 +87,12 @@ object AccountService {
             val r = OcpHttp.nodeAuthed(acct.key, "POST", "/dir/claim", JsonOut.stringify(linkedMapOf("username" to u)))
             if (!r.ok && r.status != 409) ok = false
         }
-        val issued = System.currentTimeMillis() / 1000
         val mk = acct.msgKey
-        val keySig = acct.key.signB64(AccountCrypto.msgKeySigText(mk.publicHex, acct.ocp, issued))
-        if (!OcpHttp.nodeAuthed(acct.key, "POST", "/dir/msgkey",
-                JsonOut.stringify(linkedMapOf("x25519" to mk.publicHex, "issued" to issued, "keySig" to keySig))).ok) ok = false
+        val mkB64 = AccountCrypto.b64(mk.publicKey)
+        // S9 / S3: POST /dir/msgkey {ocp, msgKey (base64), msgKeySig = sign("msgkey|<ocp>|<msgKey base64>"), updatedAt (ms)}
+        val body = JsonOut.stringify(linkedMapOf("ocp" to acct.ocp, "msgKey" to mkB64,
+            "msgKeySig" to acct.key.signB64(AccountCrypto.msgKeySigTextV2(acct.ocp, mkB64)), "updatedAt" to System.currentTimeMillis()))
+        if (!OcpHttp.nodeAuthed(acct.key, "POST", "/dir/msgkey", body).ok) ok = false
         val cert = DeviceCert.issue(context, acct)
         if (!DeviceCert.publish(context, acct, cert)) ok = false
         return ok

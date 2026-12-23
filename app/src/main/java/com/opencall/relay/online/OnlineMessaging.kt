@@ -59,9 +59,10 @@ class OnlineMessaging private constructor(context: Context) {
         val rec = resolve(toRaw) ?: return "Couldn't find that person in the directory"
         val key = rec.msgKeyHex
         if (key == null || !rec.msgKeyVerified) return "Their message key is missing or not verified"
-        val built = OnlineMsg.build(acct.key, rec.ocp, kind, plaintext, AccountCrypto.unhex(key))
+        val tsMs = System.currentTimeMillis()
+        val built = OnlineMsg.build(acct.key, rec.ocp, kind, plaintext, AccountCrypto.unhex(key), tsMs = tsMs)
             ?: return "Message too large"
-        val msg = OnlineMessageStore.Msg(built.id, rec.ocp, acct.ocp, System.currentTimeMillis() / 1000, kind, text, durationMs, true,
+        val msg = OnlineMessageStore.Msg(built.id, rec.ocp, acct.ocp, tsMs / 1000, kind, text, durationMs, true,
             OnlineMsg.State.SENDING, true, built.json)
         if (audio != null) store.voiceFile(built.id).writeBytes(audio)
         store.add(msg)
@@ -116,11 +117,11 @@ class OnlineMessaging private constructor(context: Context) {
             return
         }
         when (opened.kind) {
-            OnlineMsg.Kind.TEXT -> store.add(OnlineMessageStore.Msg(opened.id, opened.from, opened.from, opened.ts, opened.kind,
+            OnlineMsg.Kind.TEXT -> store.add(OnlineMessageStore.Msg(opened.id, opened.from, opened.from, OnlineMsg.tsToSec(opened.ts), opened.kind,
                 OnlineMsg.textFrom(opened.plaintext), 0, false, OnlineMsg.State.DELIVERED, false, null)).also { if (it) bump() }
             OnlineMsg.Kind.VOICE -> OnlineMsg.voiceFrom(opened.plaintext)?.let { v ->
                 store.voiceFile(opened.id).writeBytes(v.audio)
-                if (store.add(OnlineMessageStore.Msg(opened.id, opened.from, opened.from, opened.ts, opened.kind, null, v.durationMs, false,
+                if (store.add(OnlineMessageStore.Msg(opened.id, opened.from, opened.from, OnlineMsg.tsToSec(opened.ts), opened.kind, null, v.durationMs, false,
                         OnlineMsg.State.DELIVERED, false, null))) bump()
             }
             OnlineMsg.Kind.RECEIPT -> OnlineMsg.receiptFrom(opened.plaintext)?.let { (msgId, state) ->

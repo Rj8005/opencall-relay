@@ -8,9 +8,10 @@ import java.util.Base64
  * A3.1: the online "msg" envelope of the CONTRACT, pure and unit-tested.
  *   {type:"msg", id:<32-hex random>, from:<ocp>, to:<ocp>|"grp:<groupId>", ts, kind:"text"|"voice"|"file"|"receipt",
  *    ct:<base64>, sig}
- *  ct  = sealed box (ephemeral X25519 + recipient msgKey -> HKDF-SHA256 "ocp-msg-v1" -> AES-256-GCM), see [AccountCrypto.seal]
- *  sig = account key over "msg|<id>|<from>|<to>|<ts>|<kind>|<sha256hex(ct)>"
- * `ts` is unix SECONDS. Plaintext by kind: text = UTF-8; voice = 0x01 || durationMs u32 BE || audio/mp4 (AAC-LC) bytes;
+ *  ct  = sealed box (S5: ephemeral X25519 + recipient msgKey -> HKDF-SHA256(empty salt, "ocp-msg-v1") -> AES-256-GCM with
+ *        AAD "ocp-msg-v1|<id>|<from>|<to>|<kind>"), see [AccountCrypto.seal]
+ *  sig = account key over "msg|<id>|<from>|<to>|<ts>|<kind>|<sha256hex(raw ct bytes)>"  (S6)
+ * `ts` is unix MILLISECONDS (S1; the server rejects ts < 1e11). Plaintext by kind: text = UTF-8; voice = 0x01 || durationMs u32 BE || audio/mp4 (AAC-LC) bytes;
  * receipt = UTF-8 JSON {"id":"<msgId>","state":"read"}.
  */
 object OnlineMsg {
@@ -32,18 +33,22 @@ object OnlineMsg {
         object TooLarge : Rejected("too_large")
     }
 
+    /** Seconds for the local store/UI. A peer that still sends seconds (< 1e11) is shown correctly too. */
+    fun tsToSec(ts: Long): Long = if (ts >= 100_000_000_000L) ts / 1000 else ts
+
     fun newId(random: SecureRandom = SecureRandom()): String = ByteArray(16).also { random.nextBytes(it) }.let(AccountCrypto::hex)
 
     /** Builds a signed envelope. [recipientMsgKey] must already be a VERIFIED directory key. */
     fun build(me: AccountCrypto.AccountKey, to: String, kind: Kind, plaintext: ByteArray, recipientMsgKey: ByteArray,
-              tsSec: Long = System.currentTimeMillis() / 1000, id: String = newId(), random: SecureRandom = SecureRandom()): Built? {
-        val ct = AccountCrypto.seal(plaintext, recipientMsgKey, random)
+              tsMs: Long = System.currentTimeMillis(), id: String = newId(), random: SecureRandom = SecureRandom(),
+              ephSeed: ByteArray? = null, nonce: ByteArray? = null): Built? {
+        val ct = AccountCrypto.seal(plaintext, recipientMsgKey, AccountCrypto.msgAad(id, me.ocp, to, kind.wire), random, ephSeed, nonce)
         val ct64 = Base64.getEncoder().encodeToString(ct)
-        val sig = me.signB64(AccountCrypto.msgSigText(id, me.ocp, to, tsSec, kind.wire, ct))
-        val fields = linkedMapOf<String, Any?>("type" to "msg", "id" to id, "from" to me.ocp, "to" to to, "ts" to tsSec,
+        val sig = me.signB64(AccountCrypto.msgSigText(id, me.ocp, to, tsMs, kind.wire, ct))
+        val fields = linkedMapOf<String, Any?>("type" to "msg", "id" to id, "from" to me.ocp, "to" to to, "ts" to tsMs,
             "kind" to kind.wire, "ct" to ct64, "sig" to sig)
         val json = JsonOut.stringify(fields)
-        if (json.length > MAX_MESSAGE_BYTES) return null
+        if (json.toByteArray(Charsets.UTF_8).size > MAX_MESSAGE_BYTES) return null
         return Built(id, json, fields)
     }
 
@@ -58,7 +63,7 @@ object OnlineMsg {
         val ts = j.optLong("ts")
         val ok = try { AccountCrypto.verifyEd25519(pub, AccountCrypto.msgSigText(id, from, to, ts, kind.wire, ct), AccountCrypto.unb64(sig)) } catch (_: Exception) { false }
         if (!ok) return null to Rejected.BadSignature
-        val pt = try { AccountCrypto.open(ct, myMsgKey) } catch (_: Exception) { return null to Rejected.CannotDecrypt }
+        val pt = try { AccountCrypto.open(ct, myMsgKey, AccountCrypto.msgAad(id, from, to, kind.wire)) } catch (_: Exception) { return null to Rejected.CannotDecrypt }
         return Opened(id, from, to, ts, kind, pt) to null
     }
 

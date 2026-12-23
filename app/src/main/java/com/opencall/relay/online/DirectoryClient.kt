@@ -4,8 +4,9 @@ import org.json.JSONObject
 
 /**
  * A2.6/A3.1: ocp-node directory reads (GET /dir/u/<username>, GET /dir/k/<ocp>) with the message-key signature
- * checked exactly like pwa/ocp-dir.js verifyMsgKeyRecord: the record's msgKeySig must verify against the account key
- * that is the ocp address itself over "ocp-msgkey-v1|<x25519Hex>|<ocp>|<issued>".
+ * checked like pwa/ocp-dir.js verifyMsgKeyRecord: S9 records (accountPub + base64 msgKey) verify over
+ * "msgkey|<ocp>|<msgKey base64>" after checking ocp derives from accountPub; older records still verify against the key in the
+ * ocp address over "ocp-msgkey-v1|<x25519Hex>|<ocp>|<issued>".
  */
 object DirectoryClient {
     class Device(val meshPubHex: String, val issued: Long, val certSig: String)
@@ -27,11 +28,18 @@ object DirectoryClient {
         var x: String? = null
         var issued: Long? = null
         val mk = j.opt("msgKey")
+        val s9 = parseS9(j, ocp)
+        if (s9 != null) return Record(j.optString("username").takeIf { it.isNotEmpty() }, ocp, s9.first, s9.second, s9.third, parseDevices(j))
         when (mk) {
             is String -> { x = mk; issued = j.optLong("msgKeyIssued", 0L).takeIf { it > 0 } }
             is JSONObject -> { x = mk.optString("x25519").takeIf { it.isNotEmpty() }; issued = mk.optLong("issued", 0L).takeIf { it > 0 } }
         }
         val verified = verifyMsgKey(ocp, x, issued, j.optString("msgKeySig"))
+        val devices = parseDevices(j)
+        return Record(j.optString("username").takeIf { it.isNotEmpty() }, ocp, x?.lowercase(), issued, verified, devices)
+    }
+
+    private fun parseDevices(j: JSONObject): List<Device> {
         val devices = ArrayList<Device>()
         j.optJSONArray("devices")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -39,7 +47,24 @@ object DirectoryClient {
                 devices.add(Device(d.optString("meshPub"), d.optLong("issued"), d.optString("certSig")))
             }
         }
-        return Record(j.optString("username").takeIf { it.isNotEmpty() }, ocp, x?.lowercase(), issued, verified, devices)
+        return devices
+    }
+
+    /** S9 record {ocp, username, accountPub (base64 Ed25519 32B), msgKey (base64 X25519 32B), msgKeySig, updatedAt (ms)}.
+     *  Returns (msgKey hex, updatedAt, verified) or null when the record is not in S9 form (no accountPub / msgKey string).
+     *  Verified = ocp derives from accountPub AND msgKeySig verifies with accountPub over "msgkey|<ocp>|<msgKey base64>". */
+    private fun parseS9(j: JSONObject, ocp: String): Triple<String?, Long?, Boolean>? {
+        val accB64 = j.optString("accountPub")
+        val mk = j.opt("msgKey") as? String
+        if (accB64.isEmpty() || mk == null) return null
+        return try {
+            val acc = AccountCrypto.unb64(accB64)
+            val raw = AccountCrypto.unb64(mk)
+            val updated = j.optLong("updatedAt", 0L).takeIf { it > 0 }
+            val ok = acc.size == 32 && raw.size == 32 && "ocp:" + AccountCrypto.hex(acc) == ocp &&
+                AccountCrypto.verifyEd25519(acc, AccountCrypto.msgKeySigTextV2(ocp, AccountCrypto.b64(raw)), AccountCrypto.unb64(j.optString("msgKeySig")))
+            Triple(if (raw.size == 32) AccountCrypto.hex(raw) else null, updated, ok)
+        } catch (_: Exception) { Triple(null, null, false) }
     }
 
     fun verifyMsgKey(ocp: String, x25519Hex: String?, issued: Long?, sigB64: String?): Boolean {

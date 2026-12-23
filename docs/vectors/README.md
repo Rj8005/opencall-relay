@@ -7,6 +7,8 @@ so regenerating produces byte-identical output.
 |---|---|---|
 | `wire-v3.json` | `WireVectorsTest` | OCP frame envelope, signing, every type 1..43, limits, negative cases (`docs/ocp-wire-v3.md`) |
 | `securelink-v1.json` | `SecureLinkTest` (first test) | BLE secure handshake and records (`docs/ocp-ble-link-v1.md`) |
+| `android-msg-v1.json` | `MsgVectorsTest` | online message envelope of ocp-compat-v1 (S3-S6, S9): fixed seeds, injected ephemeral key + nonce, negative vectors; same schema as the PWA file |
+| `pwa-msg-v1.json` | copied from the PWA repo (`E:\OpenCall\docs\vectors`) | the PWA's vectors for the same schema; `MsgVectorsTest` decrypts and verifies every one |
 
 ## Regenerate
 

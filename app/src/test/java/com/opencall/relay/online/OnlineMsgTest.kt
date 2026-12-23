@@ -17,7 +17,7 @@ class OnlineMsgTest {
     private val bobMk = AccountCrypto.msgKeyFor(bob)
 
     private fun send(text: String, kind: Kind = Kind.TEXT, pt: ByteArray = OnlineMsg.textPlain(text)) =
-        OnlineMsg.build(alice, bob.ocp, kind, pt, bobMk.publicKey, tsSec = 1_760_000_000L)!!
+        OnlineMsg.build(alice, bob.ocp, kind, pt, bobMk.publicKey, tsMs = 1_760_000_000_000L)!!
 
     @Test fun `envelope has exactly the contract fields and a 32-hex id`() {
         val b = send("hi")

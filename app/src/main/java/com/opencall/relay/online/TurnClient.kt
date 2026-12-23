@@ -3,17 +3,15 @@ package com.opencall.relay.online
 import okhttp3.Request
 import org.json.JSONObject
 
-/** A2.5: short-lived TURN credentials from ocp-node (GET /turn-cred, X-SIG = Ed25519("turn:<ocp>:<ts>")) — pwa/ocp-turn.js. */
+/** A2.5: short-lived TURN credentials from ocp-node (GET /turn-cred, S10 Authorization: OCP-Sig header) — pwa/ocp-turn.js. */
 object TurnClient {
     class Server(val urls: List<String>, val username: String, val credential: String)
     private var cache: Pair<Server, Long>? = null
 
     fun fetch(account: AccountCrypto.AccountKey): Server? {
         cache?.let { (s, exp) -> if (System.currentTimeMillis() < exp - 5 * 60_000L) return s }
-        val ts = System.currentTimeMillis() / 1000
         val req = Request.Builder().url(OcpHttp.NODE + "/turn-cred")
-            .header("X-OCP", account.ocp.removePrefix("ocp:")).header("X-TS", ts.toString())
-            .header("X-SIG", account.signB64("turn:${account.ocp}:$ts")).get().build()
+            .header("Authorization", AccountCrypto.authHeader(account, "GET", "/turn-cred", "")).get().build()
         return try {
             OcpHttp.client.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) {

@@ -1,0 +1,104 @@
+{
+  "spec": "ocp-compat-v1",
+  "generatedBy": "test/gen-pwa-vectors.js (node:crypto only)",
+  "alice": {
+    "ocp": "ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+    "seedHex": "1111111111111111111111111111111111111111111111111111111111111111",
+    "accountPub": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=",
+    "msgSeedHex": "85ff6d40efe76ea876d6c7eb771620376886fba348cbbefd45b8245b6eec210d",
+    "msgKey": "HBpgU9DpYVU5AjvpH2PaWK9HXBM4Arh+N221sCl7XkY=",
+    "msgKeySig": "a+7n0owbf927+9QY4GS21gljr/PGwPMKKlACAzZ+6S1J1/ecGlnirhifdfNCGNZHtKmvElhugrTMqCHQrpqFBA=="
+  },
+  "bob": {
+    "ocp": "ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+    "seedHex": "2222222222222222222222222222222222222222222222222222222222222222",
+    "accountPub": "oJql9HpnWYAv+VX43C0qFKXJnSO+l/hkEn/5ODRVpPA=",
+    "msgSeedHex": "ab15c6a5a70e56d68b82a003005873ad7c2753c2677e76059e55f332875fbca8",
+    "msgKey": "/L8dqdAUL73RBUU26BgFWGaqAjwB7c45jm0rcgMA2Do=",
+    "msgKeySig": "ziH+VuEDYiULBYIs51K/9Ka/s73fVFmGwuciVG41Aj0hjSCmnjO5wPbc8lDwBmkfdCqnj7LbxPuql0ZQpOSNAQ=="
+  },
+  "directoryRecord": {
+    "ocp": "ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+    "username": "bob",
+    "accountPub": "oJql9HpnWYAv+VX43C0qFKXJnSO+l/hkEn/5ODRVpPA=",
+    "msgKey": "/L8dqdAUL73RBUU26BgFWGaqAjwB7c45jm0rcgMA2Do=",
+    "msgKeySig": "ziH+VuEDYiULBYIs51K/9Ka/s73fVFmGwuciVG41Aj0hjSCmnjO5wPbc8lDwBmkfdCqnj7LbxPuql0ZQpOSNAQ==",
+    "updatedAt": 1767225600000
+  },
+  "messages": [
+    {
+      "kind": "text",
+      "id": "00112233445566778899aabbccddeeff",
+      "ts": 1767225600000,
+      "ephSeedHex": "3333333333333333333333333333333333333333333333333333333333333333",
+      "nonceHex": "444444444444444444444444",
+      "plaintext": "{\"v\":1,\"t\":\"hello bob ✓\"}",
+      "aad": "ocp-msg-v1|00112233445566778899aabbccddeeff|ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737|ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0|text",
+      "sigText": "msg|00112233445566778899aabbccddeeff|ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737|ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0|1767225600000|text|dadd44cf1c0dc0a789468816daf9c3a41db792023deef8de24973b40ba1885cf",
+      "envelope": {
+        "type": "msg",
+        "id": "00112233445566778899aabbccddeeff",
+        "from": "ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "to": "ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "ts": 1767225600000,
+        "kind": "text",
+        "ct": "ew1H2TQn+DERYHgcfHM/2J+IlwrvSQ2KoO4ZpMuKGxREREREREREREREREQpnoOsVxS0K0DqwGIq2+4AOGEBmZbHRAeHVTVXuoRkFXz/uYWGLT8jO9zo",
+        "sig": "ZRVLP3stPB1iTCuXqX1tm87hljAxWL0p94wL0B9FkBB6f5mpEWJPtkmuJYKzsqetoY1nN0c3Inn5loSlVJudAQ=="
+      }
+    },
+    {
+      "kind": "voice",
+      "id": "ffeeddccbbaa99887766554433221100",
+      "ts": 1767225601000,
+      "ephSeedHex": "5555555555555555555555555555555555555555555555555555555555555555",
+      "nonceHex": "666666666666666666666666",
+      "plaintext": "{\"v\":1,\"mime\":\"audio/webm;codecs=opus\",\"dur\":2500,\"d\":\"b3B1cy1ieXRlcy1mb3ItdGhlLXZlY3Rvcg==\"}",
+      "aad": "ocp-msg-v1|ffeeddccbbaa99887766554433221100|ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737|ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0|voice",
+      "sigText": "msg|ffeeddccbbaa99887766554433221100|ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737|ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0|1767225601000|voice|5d581e979e5930878c591964d12278ec705c156a33518aa3dbbb05f79a94ad15",
+      "envelope": {
+        "type": "msg",
+        "id": "ffeeddccbbaa99887766554433221100",
+        "from": "ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "to": "ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "ts": 1767225601000,
+        "kind": "voice",
+        "ct": "OKtmS9hvd9fma92a4HkpE6lP2LM6EmACfktGwfSITGdmZmZmZmZmZmZmZmYDid713dIK+FR+9h9NcGGch4xz9vTYYxs8u3yocAdooZiXDV1mkwLgrNHe1GyXsJwXDMPbEwVMa3LBOaMtZn/2ONFih3h0s+qaDLpp5imevOiRulK0+mCODd02sMUZTFJE+nuSnzsK6C4zlnO+",
+        "sig": "Zv9Z30tIvH1d8lB4t6CEbiBhqqoyb0est/m+xVNriNSg91keBWfq/AiJOgzj4jO7dR2KIj20h2e6IMUzhgzTDg=="
+      }
+    }
+  ],
+  "negative": [
+    {
+      "name": "tampered ct fails the signature",
+      "envelope": {
+        "type": "msg",
+        "id": "00112233445566778899aabbccddeeff",
+        "from": "ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "to": "ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "ts": 1767225600000,
+        "kind": "text",
+        "ct": "ew1H2TQn+DERYHgcfHM/2J+IlwrvSQ2KoO4ZpMuKGxREREREREREREREREQpnoOsVxS0K0DqwGIq2+4AOGEBmZbHRAeHVTVXuoRkFXz/uYWGLT8jO9zp",
+        "sig": "ZRVLP3stPB1iTCuXqX1tm87hljAxWL0p94wL0B9FkBB6f5mpEWJPtkmuJYKzsqetoY1nN0c3Inn5loSlVJudAQ=="
+      },
+      "expect": {
+        "sigValid": false
+      }
+    },
+    {
+      "name": "wrong AAD (kind changed) fails decrypt, signature check is separate",
+      "envelope": {
+        "type": "msg",
+        "id": "00112233445566778899aabbccddeeff",
+        "from": "ocp:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "to": "ocp:a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "ts": 1767225600000,
+        "kind": "voice",
+        "ct": "ew1H2TQn+DERYHgcfHM/2J+IlwrvSQ2KoO4ZpMuKGxREREREREREREREREQpnoOsVxS0K0DqwGIq2+4AOGEBmZbHRAeHVTVXuoRkFXz/uYWGLT8jO9zo",
+        "sig": "ZRVLP3stPB1iTCuXqX1tm87hljAxWL0p94wL0B9FkBB6f5mpEWJPtkmuJYKzsqetoY1nN0c3Inn5loSlVJudAQ=="
+      },
+      "expect": {
+        "decrypt": null
+      }
+    }
+  ]
+}

@@ -84,19 +84,21 @@ class AccountCryptoTest {
 
     @Test fun `http auth text hashes the body`() {
         assertEquals(
-            "POST\n/dir/claim\n1760000000\n04c4be721c109ac0f746bb00d3906ebf1b396457615f213ffee6e3cb6019bf64",
-            AccountCrypto.httpSigText("POST", "/dir/claim", 1760000000, "{\"username\":\"alice\"}")
+            "POST\n/dir/claim\n1760000000000\n04c4be721c109ac0f746bb00d3906ebf1b396457615f213ffee6e3cb6019bf64",
+            AccountCrypto.httpSigText("POST", "/dir/claim", 1760000000000L, "{\"username\":\"alice\"}")
         )
     }
 
     @Test fun `sealed box opens only for the recipient and is randomized`() {
         val me = AccountCrypto.msgKeyFor(AccountCrypto.accountKeyFromMnemonic(phrase))
         val other = AccountCrypto.msgKeyFor(AccountCrypto.accountKeyFromMnemonic(Bip39.generateMnemonic(words)))
-        val a = AccountCrypto.seal("hi there".toByteArray(), me.publicKey)
-        val b = AccountCrypto.seal("hi there".toByteArray(), me.publicKey)
+        val aad = AccountCrypto.msgAad("00".repeat(16), "ocp:" + "aa".repeat(32), "ocp:" + "bb".repeat(32), "text")
+        val a = AccountCrypto.seal("hi there".toByteArray(), me.publicKey, aad)
+        val b = AccountCrypto.seal("hi there".toByteArray(), me.publicKey, aad)
         assertFalse(a.contentEquals(b))
-        assertArrayEquals("hi there".toByteArray(), AccountCrypto.open(a, me))
-        try { AccountCrypto.open(a, other); throw AssertionError("must not open") } catch (_: java.security.GeneralSecurityException) {}
+        assertArrayEquals("hi there".toByteArray(), AccountCrypto.open(a, me, aad))
+        try { AccountCrypto.open(a, other, aad); throw AssertionError("must not open") } catch (_: java.security.GeneralSecurityException) {}
+        try { AccountCrypto.open(a, me, AccountCrypto.msgAad("00".repeat(16), "ocp:" + "aa".repeat(32), "ocp:" + "bb".repeat(32), "voice")); throw AssertionError("wrong AAD must not open") } catch (_: java.security.GeneralSecurityException) {}
     }
 
     @Test fun `username rules`() {
