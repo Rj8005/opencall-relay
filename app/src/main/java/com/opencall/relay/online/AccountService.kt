@@ -35,24 +35,42 @@ object AccountService {
         val keys = AccountCrypto.deriveVaultKeys(usernameRaw, password)
         val r = OcpHttp.vaultPost("/vault/login", JSONObject().put("username", keys.username).put("authKey", keys.authKeyHex))
         if (!r.ok) return Outcome.Error(r.error ?: if (r.status == 0) "network" else "http_${r.status}")
-        return try {
-            val blob = r.body!!.getString("blob")
-            val identity = JSONObject(AccountCrypto.decryptKeystore(blob, keys.wrapKeyB64))
-            val phrase = identity.getString("mnemonic")
-            val acct = AccountCrypto.accountKeyFromMnemonic(phrase)
-            if (acct.ocp != identity.getString("ocp_address") || acct.ocp != r.body.optString("ocp", acct.ocp)) Outcome.Error("bad_blob")
-            else finish(context, phrase, keys.username)
-        } catch (_: Exception) { Outcome.Error("bad_blob") }
+        val serverOcp = if (r.body!!.has("ocp")) r.body.optString("ocp") else null
+        return when (val restored = restoreFromBackup(r.body.optString("blob"), keys.wrapKeyB64, serverOcp)) {
+            is Restored.Ok -> finish(context, restored.phrase, keys.username)
+            is Restored.Err -> Outcome.Error(restored.code)
+        }
     }
 
     /** Restore from the 12 words alone (username recovered from the directory when published). */
     fun signInWords(context: Context, phraseRaw: String, words: List<String>): Outcome {
-        val phrase = Bip39.normalize(phraseRaw)
-        if (!Bip39.isValid(phrase, words)) return Outcome.Error("invalid_phrase")
-        val acct = AccountCrypto.accountKeyFromMnemonic(phrase)
-        val name = OcpHttp.nodeGet("/dir/k/" + acct.ocp).body?.optString("username")?.takeIf { AccountCrypto.isValidUsername(it) }
-        return finish(context, phrase, name)
+        val restored = restoreFromWords(phraseRaw, words)
+        if (restored !is Restored.Ok) return Outcome.Error((restored as Restored.Err).code)
+        val name = OcpHttp.nodeGet("/dir/k/" + restored.key.ocp).body?.optString("username")?.takeIf { AccountCrypto.isValidUsername(it) }
+        return finish(context, restored.phrase, name)
     }
+
+    /** A5: result of the PURE half of a restore. Only [Ok] may ever reach [finish] / [OnlineAccount.save]; an [Err]
+     *  returns before anything is stored, so a failed restore can never overwrite an existing identity. */
+    internal sealed class Restored {
+        class Ok(val phrase: String, val key: AccountCrypto.AccountKey) : Restored()
+        class Err(val code: String) : Restored()
+    }
+
+    internal fun restoreFromWords(phraseRaw: String, words: List<String>): Restored {
+        val phrase = Bip39.normalize(phraseRaw)
+        if (!Bip39.isValid(phrase, words)) return Restored.Err("invalid_phrase")
+        return Restored.Ok(phrase, AccountCrypto.accountKeyFromMnemonic(phrase))
+    }
+
+    /** [serverOcp] is the ocp the vault server reported with the blob (null when it sent none). */
+    internal fun restoreFromBackup(blob: String, wrapKeyB64: String, serverOcp: String?): Restored = try {
+        val identity = JSONObject(AccountCrypto.decryptKeystore(blob, wrapKeyB64))
+        val phrase = identity.getString("mnemonic")
+        val acct = AccountCrypto.accountKeyFromMnemonic(phrase)
+        if (acct.ocp != identity.getString("ocp_address") || (serverOcp != null && acct.ocp != serverOcp)) Restored.Err("bad_blob")
+        else Restored.Ok(phrase, acct)
+    } catch (_: Exception) { Restored.Err("bad_blob") }
 
     /** Stores the account, signs the device cert, publishes username claim + message key + cert (each best effort). */
     private fun finish(context: Context, phrase: String, username: String?): Outcome {
