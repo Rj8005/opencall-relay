@@ -47,14 +47,11 @@ class OnboardingFlowTest {
     }
 
     @Test
-    fun `landing tab tracks the Pillar 1 flag, not a hardcoded default`() {
-        // Documents the CONTRACT (if PILLAR_1_ENABLED flips back on, the
-        // landing tab must become International again) even though this
-        // build's flag value is fixed — see the function's own doc.
-        assertEquals(
-            if (AppShell.PILLAR_1_ENABLED) AppTab.INTERNATIONAL else AppTab.PHONE,
-            OnboardingFlow.landingTabAfterOnboarding()
-        )
+    fun `landing tab stays Phone for either value of the Pillar 1 flag`() {
+        // The landing tab is deliberately decoupled from PILLAR_1_ENABLED
+        // (see landingTabAfterOnboarding's doc and AppShell.restoreTab):
+        // Tab 1's visibility never changes which tab is the default.
+        assertEquals(AppTab.PHONE, OnboardingFlow.landingTabAfterOnboarding())
     }
 
     // ── "a stored display name skips onboarding on next launch" ────────────
