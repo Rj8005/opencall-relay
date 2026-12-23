@@ -48,6 +48,12 @@ class OfflineCallService : Service() {
         // actually alert (heads-up + sound), and isn't ongoing.
         private const val INVITE_CHANNEL_ID = "incoming_invite_channel"
         private const val INVITE_NOTIF_ID = 2002
+        // A15: Android 15 time-limits dataSync foreground services; onTimeout
+        // posts this notification, whose tap re-enters the Activity with
+        // EXTRA_RESUME_SERVICE so the (now foreground) app restarts the service.
+        private const val TIMEOUT_CHANNEL_ID = "offline_call_timeout_channel"
+        private const val TIMEOUT_NOTIF_ID = 2003
+        const val EXTRA_RESUME_SERVICE = "resume_offline_service"
         const val ACTION_START = "com.opencall.relay.offline.START"
         const val ACTION_STOP = "com.opencall.relay.offline.STOP"
 
@@ -240,6 +246,48 @@ class OfflineCallService : Service() {
             .setOngoing(true)
             .setContentIntent(openPending)
             .build()
+    }
+
+    /** A15: Android 15 (API 35) calls this when the dataSync FGS time budget is
+     *  used up; the service must stop within seconds or the system throws
+     *  RemoteServiceException. Never throws; each step is isolated. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "foreground service timeout (type=$fgsType) — stopping")
+        try { releaseWakeLock() } catch (_: Throwable) {}
+        try { releaseWifiLock() } catch (_: Throwable) {}
+        try { postResumeNotification() } catch (t: Throwable) { Log.w(TAG, "resume notification failed", t) }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+            else @Suppress("DEPRECATION") stopForeground(true)
+        } catch (_: Throwable) {}
+        try { stopSelf() } catch (_: Throwable) {}
+    }
+
+    private fun postResumeNotification() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(TIMEOUT_CHANNEL_ID, "Offline mesh paused", NotificationManager.IMPORTANCE_HIGH)
+                    .apply { description = "Shown when Android pauses the offline mesh background service" }
+            )
+        }
+        val open = PendingIntent.getActivity(
+            this, 1,
+            Intent(this, OfflineCallActivity::class.java)
+                .putExtra(EXTRA_RESUME_SERVICE, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        nm.notify(
+            TIMEOUT_NOTIF_ID,
+            NotificationCompat.Builder(this, TIMEOUT_CHANNEL_ID)
+                .setContentTitle("Offline mesh paused")
+                .setContentText("Android stopped the background service. Tap to resume.")
+                .setSmallIcon(android.R.drawable.ic_menu_call)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build()
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

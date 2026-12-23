@@ -8824,6 +8824,15 @@ class OfflineCallActivity : AppCompatActivity() {
         // screen is off" too — same onResume/onPause gate as the compass above.
         activityResumed = true
         updateRadarSweeping()
+        // A15: tap on the "Offline mesh paused" notification (service hit the
+        // Android 15 dataSync timeout) — we're foreground now, so restart it.
+        if (intent?.getBooleanExtra(OfflineCallService.EXTRA_RESUME_SERVICE, false) == true) {
+            intent.removeExtra(OfflineCallService.EXTRA_RESUME_SERVICE)
+            try {
+                (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(2003)
+                startOfflineCallService()
+            } catch (_: Exception) {}
+        }
         // Share OpenCall: restart the discovery launchShareApp paused, unless a share is still preparing/
         // running (a hotspot and discovery would collide) — then shareSessionListener resumes it when it ends.
         if (discoveryPausedForShare && !shareSessionInProgress()) {
