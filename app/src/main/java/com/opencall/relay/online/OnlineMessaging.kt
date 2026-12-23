@@ -24,8 +24,8 @@ class OnlineMessaging private constructor(context: Context) {
     private var notifyScheduled = false
 
     init {
-        session.addRawListener { type, text, json -> if (type == "msg" || type == "receipt") Thread { onSignal(type, json, text) }.start() }
-        session.addStateListener { s -> if (s == OnlineSession.State.REGISTERED) Thread { flushOutbox() }.start() }
+        session.addRawListener { type, text, json -> if (type in SIGNALS) Thread { onSignal(type, json, text) }.start() }
+        session.addStateListener { s -> if (s == OnlineSession.State.REGISTERED) Thread { flushOutbox(); flushReceipts() }.start() }
     }
 
     /** Result of a send attempt: null on success (queued/sent), else a user-facing reason. */
@@ -50,18 +50,23 @@ class OnlineMessaging private constructor(context: Context) {
         val m = thinMode()
         if (!ThinPipe.allowsVoice(m)) return "This connection is text-only — voice notes are off"
         if (ThinPipe.voiceMustBeOpusThin(m) && fmt != OnlineMsg.VOICE_OGG_OPUS) return "Slow or metered connection — record the voice note in thin mode"
-        val pt = OnlineMsg.voicePlain(durationMs, audio, fmt) ?: return "Voice note too large"
+        if (durationMs > OnlineMsg.MAX_VOICE_MS) return "Voice note too long (max ${OnlineMsg.MAX_VOICE_MS / 1000} s)"
+        val pt = OnlineMsg.voicePlain(durationMs, audio, fmt) ?: return TOO_LARGE
         return send(to, OnlineMsg.Kind.VOICE, pt, null, durationMs, audio)
     }
 
     private fun send(toRaw: String, kind: OnlineMsg.Kind, plaintext: ByteArray, text: String?, durationMs: Int, audio: ByteArray?): String? {
         val acct = OnlineAccount.get(app) ?: return "Sign in to an online account first"
-        val rec = resolve(toRaw) ?: return "Couldn't find that person in the directory"
+        val rec = when (val l = resolve(toRaw)) {
+            null, DirectoryClient.Lookup.NotFound -> return "Couldn't find that person in the directory"
+            DirectoryClient.Lookup.Unreachable -> return DIRECTORY_UNREACHABLE
+            is DirectoryClient.Lookup.Found -> l.record
+        }
         val key = rec.msgKeyHex
         if (key == null || !rec.msgKeyVerified) return "Their message key is missing or not verified"
         val tsMs = System.currentTimeMillis()
         val built = OnlineMsg.build(acct.key, rec.ocp, kind, plaintext, AccountCrypto.unhex(key), tsMs = tsMs)
-            ?: return "Message too large"
+            ?: return TOO_LARGE
         val msg = OnlineMessageStore.Msg(built.id, rec.ocp, acct.ocp, tsMs / 1000, kind, text, durationMs, true,
             OnlineMsg.State.SENDING, true, built.json)
         if (audio != null) store.voiceFile(built.id).writeBytes(audio)
@@ -70,16 +75,15 @@ class OnlineMessaging private constructor(context: Context) {
         return null
     }
 
-    private fun resolve(raw: String): DirectoryClient.Record? = when (val t = OcpContacts.parseTarget(raw)) {
-        null -> null
-        else -> OcpContacts.resolve(t)
-    }
+    private fun resolve(raw: String): DirectoryClient.Lookup? = OcpContacts.parseTarget(raw)?.let { OcpContacts.resolveLookup(it) }
 
     private fun trySend(m: OnlineMessageStore.Msg) {
         val wire = m.wire ?: return
         val fields = LinkedHashMap<String, Any?>()
         JSONObject(wire).let { j -> j.keys().forEach { k -> fields[k] = j.get(k) } }
-        if (session.send(fields)) { store.advance(m.id, OnlineMsg.State.SENT); store.dropWire(m.id) }
+        // S8: "sent" means the SERVER accepted it (msg_sent / msg_queued, see onSignal) — writing to the socket is not enough, so the
+        // envelope is kept until then and resent on the next connect (the server answers a repeat with msg_dup).
+        if (session.send(fields)) return
         else {
             // B5: no uplink here. A mesh gateway (or any phone that later gets one) can upload the envelope, unchanged.
             com.opencall.relay.offline.OfflineMediaTransport.sendBridgedMsgActive(wire)   // stays "sending" until our own socket (or the server receipt) confirms
@@ -96,6 +100,8 @@ class OnlineMessaging private constructor(context: Context) {
     private fun onSignal(type: String, j: JSONObject, raw: String) {
         when (type) {
             "receipt" -> if (j.optString("state") == "delivered") store.advance(j.optString("id"), OnlineMsg.State.DELIVERED)
+            "msg_sent", "msg_queued", "msg_dup" -> { store.advance(j.optString("id"), OnlineMsg.State.SENT); store.dropWire(j.optString("id")) }
+            "msg_error" -> if (j.optString("reason") in PERMANENT_ERRORS) { store.advance(j.optString("id"), OnlineMsg.State.FAILED); store.dropWire(j.optString("id")) }
             "msg" -> incoming(j, raw)
         }
     }
@@ -121,14 +127,19 @@ class OnlineMessaging private constructor(context: Context) {
                 OnlineMsg.textFrom(opened.plaintext), 0, false, OnlineMsg.State.DELIVERED, false, null)).also { if (it) bump() }
             OnlineMsg.Kind.VOICE -> OnlineMsg.voiceFrom(opened.plaintext)?.let { v ->
                 store.voiceFile(opened.id).writeBytes(v.audio)
-                if (store.add(OnlineMessageStore.Msg(opened.id, opened.from, opened.from, OnlineMsg.tsToSec(opened.ts), opened.kind, null, v.durationMs, false,
+                // text carries the declared mime, so the thread can say "can't play" for a type the player does not handle
+                if (store.add(OnlineMessageStore.Msg(opened.id, opened.from, opened.from, OnlineMsg.tsToSec(opened.ts), opened.kind, v.mime, v.durationMs, false,
                         OnlineMsg.State.DELIVERED, false, null))) bump()
             }
             OnlineMsg.Kind.RECEIPT -> OnlineMsg.receiptFrom(opened.plaintext)?.let { (msgId, state) ->
                 val m = store.get(msgId)
                 if (state == "read" && m != null && m.outgoing && m.thread == opened.from) store.advance(msgId, OnlineMsg.State.READ)
             }
-            OnlineMsg.Kind.FILE -> Log.d("OnlineMessaging", "file messages are not supported yet")
+            OnlineMsg.Kind.FILE -> OnlineMsg.fileFrom(opened.plaintext)?.let { f ->
+                store.attachmentFile(opened.id).writeBytes(f.data)
+                if (store.add(OnlineMessageStore.Msg(opened.id, opened.from, opened.from, OnlineMsg.tsToSec(opened.ts), opened.kind,
+                        "📎 ${f.name} (${f.data.size / 1024 + 1} KB)", 0, false, OnlineMsg.State.DELIVERED, false, null))) bump()
+            } ?: Log.w("OnlineMessaging", "dropped a file message: bad size/hash")
         }
         if (doAck) ack(opened.id)
     }
@@ -153,26 +164,41 @@ class OnlineMessaging private constructor(context: Context) {
         }
     }
 
-    // ── read receipts (A3.3) ─────────────────────────────────────────────────
-    /** Call when a thread is opened: marks its incoming messages read and tells the sender. */
+    // ── read receipts (S8) ───────────────────────────────────────────────────
+    /** Call when a thread is opened (any thread, old ones too): marks its incoming messages read and sends a receipt for every
+     *  message that has none yet. A receipt that cannot be sent now (directory or socket down) is retried on the next open
+     *  and on the next connect — it is never dropped. */
     fun markThreadRead(peer: String) {
-        val ids = store.unreadIds(peer)
-        if (ids.isEmpty()) return
-        ids.forEach { store.markRead(it) }
-        Thread({
-            val acct = OnlineAccount.get(app) ?: return@Thread
-            val rec = DirectoryClient.lookupKey(peer)
-            val key = rec?.msgKeyHex
-            if (rec == null || key == null || !rec.msgKeyVerified) return@Thread
-            ids.forEach { id ->
-                OnlineMsg.build(acct.key, peer, OnlineMsg.Kind.RECEIPT, OnlineMsg.receiptPlain(id), AccountCrypto.unhex(key))?.let { b ->
-                    session.send(LinkedHashMap(b.fields))
-                }
-            }
-        }, "OnlineReadReceipts").start()
+        store.unreadIds(peer).forEach { store.markRead(it) }
+        if (store.unreceipted(peer).isEmpty()) return
+        Thread({ sendReceipts(peer) }, "OnlineReadReceipts").start()
+    }
+
+    /** Sends every outstanding read receipt of every thread (called when the socket registers). */
+    fun flushReceipts() { store.unreceipted().map { it.thread }.distinct().forEach { sendReceipts(it) } }
+
+    @Synchronized private fun sendReceipts(peer: String) {
+        val pending = store.unreceipted(peer)
+        if (pending.isEmpty()) return
+        val acct = OnlineAccount.get(app) ?: return
+        val rec = (DirectoryClient.keyLookup(peer) as? DirectoryClient.Lookup.Found)?.record
+        val key = rec?.msgKeyHex
+        if (rec == null || key == null || !rec.msgKeyVerified) { Log.d("OnlineMessaging", "read receipts waiting: no verified key for the peer right now"); return }
+        val sent = ArrayList<String>()
+        for (m in pending) {
+            val b = OnlineMsg.build(acct.key, peer, OnlineMsg.Kind.RECEIPT, OnlineMsg.receiptPlain(m.id), AccountCrypto.unhex(key)) ?: continue
+            if (!session.send(LinkedHashMap(b.fields))) break          // socket down: the rest wait for the next connect
+            sent.add(m.id)
+        }
+        store.markReceiptSent(sent)
     }
 
     companion object {
+        const val DIRECTORY_UNREACHABLE = "Directory unreachable, message not sent"
+        const val TOO_LARGE = "Message too large (max 256 KB)"
+        private val SIGNALS = setOf("msg", "receipt", "msg_sent", "msg_queued", "msg_dup", "msg_error")
+        /** server msg_error reasons that a retry cannot fix (offline_unavailable can, so it stays queued). */
+        private val PERMANENT_ERRORS = setOf("bad_id", "bad_from", "bad_to", "bad_ts", "bad_kind", "bad_ct", "bad_sig", "too_large", "from_mismatch", "groups_unsupported")
         @Volatile private var instance: OnlineMessaging? = null
         fun get(context: Context): OnlineMessaging =
             instance ?: synchronized(this) { instance ?: OnlineMessaging(context.applicationContext).also { instance = it } }

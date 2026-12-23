@@ -15,11 +15,29 @@ object DirectoryClient {
         val devices: List<Device>
     )
 
-    fun lookupUser(name: String): Record? =
-        OcpHttp.nodeGet("/dir/u/" + java.net.URLEncoder.encode(AccountCrypto.normalizeUsername(name), "UTF-8")).takeIf { it.ok }?.body?.let(::parse)
+    /** A directory read has THREE outcomes; "unreachable" must never be mistaken for "no such person". */
+    sealed class Lookup {
+        class Found(val record: Record) : Lookup()
+        object NotFound : Lookup()
+        object Unreachable : Lookup()
+    }
 
-    fun lookupKey(ocp: String): Record? =
-        OcpHttp.nodeGet("/dir/k/" + java.net.URLEncoder.encode(ocp, "UTF-8")).takeIf { it.ok }?.body?.let(::parse)
+    /** Pure: maps an HTTP status + parsed record onto a [Lookup]. 0 (network failure) and 5xx are unreachable; 404 is not found. */
+    fun classify(status: Int, record: Record?): Lookup = when {
+        status in 200..299 -> if (record != null) Lookup.Found(record) else Lookup.NotFound
+        status == 404 || status == 400 -> Lookup.NotFound
+        else -> Lookup.Unreachable
+    }
+
+    fun userLookup(name: String): Lookup =
+        OcpHttp.nodeGet("/dir/u/" + java.net.URLEncoder.encode(AccountCrypto.normalizeUsername(name), "UTF-8")).let { classify(it.status, it.body?.let(::parse)) }
+
+    fun keyLookup(ocp: String): Lookup =
+        OcpHttp.nodeGet("/dir/k/" + java.net.URLEncoder.encode(ocp, "UTF-8")).let { classify(it.status, it.body?.let(::parse)) }
+
+    fun lookupUser(name: String): Record? = (userLookup(name) as? Lookup.Found)?.record
+
+    fun lookupKey(ocp: String): Record? = (keyLookup(ocp) as? Lookup.Found)?.record
 
     /** Parses a directory record and verifies its message key. Null if the record has no usable ocp address. */
     fun parse(j: JSONObject): Record? {

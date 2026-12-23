@@ -13,7 +13,9 @@ class OnlineMessageStore private constructor(context: Context) {
     data class Msg(
         val id: String, val thread: String, val from: String, val tsSec: Long, val kind: OnlineMsg.Kind,
         val text: String?, val durationMs: Int, val outgoing: Boolean, val state: OnlineMsg.State,
-        val read: Boolean, val wire: String?
+        val read: Boolean, val wire: String?,
+        /** Incoming only: the read receipt for this message has been handed to the server. */
+        val rcptSent: Boolean = false
     )
     data class Thread(val peer: String, val last: Msg, val unread: Int)
 
@@ -69,6 +71,13 @@ class OnlineMessageStore private constructor(context: Context) {
     fun pendingOutgoing(): List<Msg> = synchronized(lock) { items.filter { it.outgoing && it.state == OnlineMsg.State.SENDING && it.wire != null } }
 
     fun voiceFile(id: String) = File(dir, "$id.m4a")
+    fun attachmentFile(id: String) = File(dir, "$id.bin")
+
+    /** Incoming messages whose read receipt has not been sent yet (oldest first), newest [max] only. */
+    fun unreceipted(peer: String? = null, max: Int = 200): List<Msg> = synchronized(lock) {
+        items.filter { !it.outgoing && it.read && !it.rcptSent && (peer == null || it.thread == peer) }.sortedBy { it.tsSec }.takeLast(max)
+    }
+    fun markReceiptSent(ids: Collection<String>) = ids.forEach { id -> update(id) { it.copy(rcptSent = true) } }
 
     fun clearAll() {
         synchronized(lock) { items.clear(); dir.listFiles()?.forEach { it.delete() } }
@@ -80,7 +89,7 @@ class OnlineMessageStore private constructor(context: Context) {
         items.forEach { m ->
             a.put(JSONObject().put("id", m.id).put("thread", m.thread).put("from", m.from).put("ts", m.tsSec).put("kind", m.kind.wire)
                 .put("text", m.text ?: JSONObject.NULL).put("dur", m.durationMs).put("out", m.outgoing).put("state", m.state.name)
-                .put("read", m.read).put("wire", m.wire ?: JSONObject.NULL))
+                .put("read", m.read).put("wire", m.wire ?: JSONObject.NULL).put("rcpt", m.rcptSent))
         }
         val tmp = File(dir, "messages.json.tmp")
         tmp.writeText(a.toString())
@@ -96,7 +105,7 @@ class OnlineMessageStore private constructor(context: Context) {
                 items.add(Msg(o.getString("id"), o.getString("thread"), o.getString("from"), o.getLong("ts"),
                     OnlineMsg.Kind.of(o.getString("kind")) ?: continue, if (o.isNull("text")) null else o.getString("text"),
                     o.optInt("dur"), o.getBoolean("out"), OnlineMsg.State.valueOf(o.getString("state")), o.getBoolean("read"),
-                    if (o.isNull("wire")) null else o.getString("wire")))
+                    if (o.isNull("wire")) null else o.getString("wire"), o.optBoolean("rcpt", false)))
             }
         } catch (_: Exception) { items.clear() }
     }

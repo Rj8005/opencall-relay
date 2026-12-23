@@ -54,8 +54,15 @@ object OcpContacts {
     }
 
     /** Resolves a typed/scanned target through the directory (blocking — call off the main thread). */
-    fun resolve(target: Target): DirectoryClient.Record? = when (target) {
-        is Target.Username -> DirectoryClient.lookupUser(target.username)
-        is Target.Address -> DirectoryClient.lookupKey(target.ocp) ?: DirectoryClient.Record(null, target.ocp, null, null, false, emptyList())
+    fun resolve(target: Target): DirectoryClient.Record? = (resolveLookup(target) as? DirectoryClient.Lookup.Found)?.record
+
+    /** Like [resolve] but keeps "directory unreachable" apart from "no such person". An address the directory does not know
+     *  still resolves (to a record WITHOUT a key), so it can be added as a contact. */
+    fun resolveLookup(target: Target): DirectoryClient.Lookup = when (target) {
+        is Target.Username -> DirectoryClient.userLookup(target.username)
+        is Target.Address -> when (val l = DirectoryClient.keyLookup(target.ocp)) {
+            DirectoryClient.Lookup.NotFound -> DirectoryClient.Lookup.Found(DirectoryClient.Record(null, target.ocp, null, null, false, emptyList()))
+            else -> l
+        }
     }
 }

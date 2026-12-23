@@ -71,6 +71,7 @@ class OnlineThreadActivity : Activity() {
                 text = when (m.kind) {
                     OnlineMsg.Kind.TEXT -> m.text ?: ""
                     OnlineMsg.Kind.VOICE -> "🎤 voice note · ${(m.durationMs / 1000)}s  (tap to play)"
+                    OnlineMsg.Kind.FILE -> m.text ?: "📎 file"
                     else -> "(unsupported message)"
                 } + if (m.outgoing) "   " + OnlineMsg.ticks(m.state) else ""
                 if (m.kind == OnlineMsg.Kind.VOICE) setOnClickListener { play(m.id) }
@@ -123,6 +124,14 @@ class OnlineThreadActivity : Activity() {
         val f = store.voiceFile(id)
         if (!f.exists()) return
         player?.release()
-        player = MediaPlayer().apply { setDataSource(f.absolutePath); setOnCompletionListener { it.release() }; prepare(); start() }
+        // S7: the sender declares the codec in "mime"; the player takes AAC/MP4 and Opus in Ogg or WebM (MediaPlayer sniffs the container).
+        val declared = store.get(id)?.text
+        if (declared != null && !OnlineMsg.isPlayableAudioMime(declared)) { Toast.makeText(this, "Can't play this voice note ($declared)", Toast.LENGTH_LONG).show(); return }
+        try {
+            player = MediaPlayer().apply { setDataSource(f.absolutePath); setOnCompletionListener { it.release() }; prepare(); start() }
+        } catch (e: Exception) {
+            player?.release(); player = null
+            Toast.makeText(this, "Can't play this voice note", Toast.LENGTH_LONG).show()
+        }
     }
 }
