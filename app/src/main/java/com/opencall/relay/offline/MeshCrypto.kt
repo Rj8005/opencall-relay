@@ -77,21 +77,34 @@ object MeshCrypto {
     }
 
     // ── group key state ──────────────────────────────────────────────────────
-    /** One group's key material: the current epoch plus the previous one for [PREVIOUS_GRACE_MS] after a rekey. */
+    /** One group's key material: the current epoch plus up to [MAX_PREVIOUS_EPOCHS] retired epochs, each kept for
+     *  [PREVIOUS_GRACE_MS] after the rekey that retired it (so carried store-and-forward frames sent before a rekey
+     *  still open). Encryption always uses the current epoch only. */
     class GroupKeys(val groupId: String, val adminNodeId: Long, epoch: Int, key: ByteArray) {
+        /** A retired epoch's key, usable for decrypting until [untilMs] (epoch ms). */
+        class Retired(val epoch: Int, val key: ByteArray, val untilMs: Long)
+
         @Volatile var epoch: Int = epoch; private set
         @Volatile private var key: ByteArray = key
-        @Volatile private var prevEpoch: Int = -1
-        @Volatile private var prevKey: ByteArray? = null
-        @Volatile private var prevUntilMs: Long = 0L
+        @Volatile private var retired: List<Retired> = emptyList()      // newest first
 
         fun currentKey(): ByteArray = key
 
-        /** Installs a newer epoch; an older or equal one is ignored (replayed GROUP_KEY). The previous epoch stays
-         *  valid for [PREVIOUS_GRACE_MS] so frames already in flight still open. Returns true if it was newer. */
+        /** Retired epochs still in their window at [nowMs], newest first (what the vault persists). */
+        fun retiredSnapshot(nowMs: Long): List<Retired> = retired.filter { nowMs <= it.untilMs }
+
+        /** Reloads persisted retired epochs (newest first); expired ones and more than [MAX_PREVIOUS_EPOCHS] are dropped. */
+        @Synchronized fun restoreRetired(list: List<Retired>, nowMs: Long) {
+            retired = list.filter { nowMs <= it.untilMs && it.epoch < epoch }.sortedByDescending { it.epoch }.take(MAX_PREVIOUS_EPOCHS)
+        }
+
+        /** Installs a newer epoch; an older or equal one is ignored (replayed GROUP_KEY). The epoch it replaces stays
+         *  valid for decrypting for [PREVIOUS_GRACE_MS]; only the last [MAX_PREVIOUS_EPOCHS] are kept. Returns true if
+         *  the new epoch was newer. */
         @Synchronized fun rotate(newEpoch: Int, newKey: ByteArray, nowMs: Long): Boolean {
             if (newEpoch <= epoch) return false
-            prevEpoch = epoch; prevKey = key; prevUntilMs = nowMs + PREVIOUS_GRACE_MS
+            retired = (listOf(Retired(epoch, key, nowMs + PREVIOUS_GRACE_MS)) + retired.filter { nowMs <= it.untilMs })
+                .take(MAX_PREVIOUS_EPOCHS)
             epoch = newEpoch; key = newKey
             return true
         }
@@ -99,15 +112,22 @@ object MeshCrypto {
         fun encrypt(aad: ByteArray, plaintext: ByteArray, random: SecureRandom = SecureRandom()): ByteArray =
             MeshCrypto.encrypt(key, aad, plaintext, random)
 
-        /** Tries the current epoch, then (within the grace window) the previous one. */
+        /** Tries the current epoch, then each retired epoch still inside its window, newest first. */
         fun decrypt(aad: ByteArray, blob: ByteArray, nowMs: Long): ByteArray? {
             MeshCrypto.decrypt(key, aad, blob)?.let { return it }
-            val pk = prevKey
-            if (pk != null && nowMs <= prevUntilMs) return MeshCrypto.decrypt(pk, aad, blob)
+            for (r in retired) {
+                if (nowMs > r.untilMs) continue
+                MeshCrypto.decrypt(r.key, aad, blob)?.let { return it }
+            }
             return null
         }
 
-        companion object { const val PREVIOUS_GRACE_MS = 60_000L }
+        companion object {
+            /** How long a retired epoch still decrypts after the rekey that retired it. */
+            const val PREVIOUS_GRACE_MS = 600_000L
+            /** How many retired epochs are kept at most. */
+            const val MAX_PREVIOUS_EPOCHS = 3
+        }
     }
 
     // ── GROUP_KEY (44) plaintext ─────────────────────────────────────────────

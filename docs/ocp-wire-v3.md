@@ -706,7 +706,7 @@ AAD      = ver(1) || srcId(8 BE) || dstId(8 BE) || normalizedType(1)
 - Every payload cap grows by 28 (nonce + tag) for encrypted types; STORE_FWD grows by 28 twice (its carried inner is encrypted too,
   then the outer frame). Section 5 / `wire-v3.json` list the caps BEFORE this overhead.
 - A phone with no group key sends and accepts plaintext (legacy). Once it holds a key it drops any frame of an encrypted type
-  that does not decrypt. The receiver tries the current epoch, then the previous epoch for 60 s after a rekey.
+  that does not decrypt. The receiver tries the current epoch, then each of the previous 3 epochs (newest first) for 10 minutes after the rekey that retired it, so carried store-and-forward frames sent before a rekey still open. A sender always encrypts with the current epoch.
 - Carried frames (section 10) stay encrypted at rest and in the queue: the carried inner is the encrypted-then-signed payload
   and is decrypted only at the destination, after `verifyCarried`.
 

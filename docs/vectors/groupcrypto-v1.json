@@ -54,12 +54,13 @@
     }
   ],
   "rekey": {
-    "graceMs": 60000,
+    "graceMs": 600000,
+    "maxPreviousEpochs": 3,
     "oldKeyHex": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
     "newKeyHex": "5555555555555555555555555555555555555555555555555555555555555555",
     "epochFrom": 1,
     "epochTo": 2,
     "inFlightBlobHex": "77777777777777777777777717b35b814691305dc39a8edb3e87c2b4be0df8dd99c7ebdcc5",
-    "note": "a frame encrypted under epoch 1 still opens until 60 s after the epoch 2 key is installed"
+    "note": "a frame encrypted under epoch 1 still opens until 10 minutes after the epoch 2 key is installed (the previous 3 epochs are kept, each for 10 minutes from the rekey that retired it)"
   }
 }

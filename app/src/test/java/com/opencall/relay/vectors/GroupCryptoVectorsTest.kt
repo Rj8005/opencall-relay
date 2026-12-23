@@ -39,7 +39,7 @@ class GroupCryptoVectorsTest {
         val g = MeshCrypto.GroupKeys("00000000000000aa", 0xAAL, 1, k1)
         val inFlight = MeshCrypto.encrypt(k1, MeshCrypto.aad(3, src, MeshFrame_BROADCAST, 4), "in flight".toByteArray(), ByteArray(12) { 0x77 })
         g.rotate(2, k2, 1_000L)
-        assertEquals("in flight", String(g.decrypt(MeshCrypto.aad(3, src, MeshFrame_BROADCAST, 4), inFlight, 1_000L + 59_999L)!!))
+        assertEquals("in flight", String(g.decrypt(MeshCrypto.aad(3, src, MeshFrame_BROADCAST, 4), inFlight, 1_000L + MeshCrypto.GroupKeys.PREVIOUS_GRACE_MS)!!))
         val root = linkedMapOf<String, Any?>(
             "schema" to "ocp-groupcrypto-vectors/1",
             "generatedBy" to "app/src/test/java/com/opencall/relay/vectors/GroupCryptoVectorsTest.kt",
@@ -50,8 +50,8 @@ class GroupCryptoVectorsTest {
             "groupKeyHex" to hex(key),
             "vectors" to out,
             "rekey" to linkedMapOf(
-                "graceMs" to 60000, "oldKeyHex" to hex(k1), "newKeyHex" to hex(k2), "epochFrom" to 1, "epochTo" to 2,
-                "inFlightBlobHex" to hex(inFlight), "note" to "a frame encrypted under epoch 1 still opens until 60 s after the epoch 2 key is installed"
+                "graceMs" to MeshCrypto.GroupKeys.PREVIOUS_GRACE_MS, "maxPreviousEpochs" to MeshCrypto.GroupKeys.MAX_PREVIOUS_EPOCHS, "oldKeyHex" to hex(k1), "newKeyHex" to hex(k2), "epochFrom" to 1, "epochTo" to 2,
+                "inFlightBlobHex" to hex(inFlight), "note" to "a frame encrypted under epoch 1 still opens until 10 minutes after the epoch 2 key is installed (the previous 3 epochs are kept, each for 10 minutes from the rekey that retired it)"
             )
         )
         VectorFiles.write("groupcrypto-v1.json", root)

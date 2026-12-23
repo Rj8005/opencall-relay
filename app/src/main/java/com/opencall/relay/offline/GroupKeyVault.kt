@@ -78,7 +78,12 @@ class GroupKeyVault private constructor(context: Context) {
         val k = keys ?: return
         try {
             val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, wrapKey(create = true)!!)
-            val plain = JSONObject().put("gid", k.groupId).put("ep", k.epoch).put("k", Base64.encodeToString(k.currentKey(), Base64.NO_WRAP)).toString()
+            val prev = org.json.JSONArray()
+            k.retiredSnapshot(System.currentTimeMillis()).forEach {
+                prev.put(JSONObject().put("ep", it.epoch).put("k", Base64.encodeToString(it.key, Base64.NO_WRAP)).put("until", it.untilMs))
+            }
+            val plain = JSONObject().put("gid", k.groupId).put("ep", k.epoch).put("k", Base64.encodeToString(k.currentKey(), Base64.NO_WRAP))
+                .put("prev", prev).toString()
             val out = JSONObject().put("iv", Base64.encodeToString(c.iv, Base64.NO_WRAP))
                 .put("d", Base64.encodeToString(c.doFinal(plain.toByteArray()), Base64.NO_WRAP))
             file.writeText(out.toString())
@@ -93,7 +98,14 @@ class GroupKeyVault private constructor(context: Context) {
             c.init(Cipher.DECRYPT_MODE, wrapKey(create = false) ?: return null, GCMParameterSpec(128, Base64.decode(j.getString("iv"), Base64.NO_WRAP)))
             val p = JSONObject(String(c.doFinal(Base64.decode(j.getString("d"), Base64.NO_WRAP))))
             val gid = p.getString("gid")
-            MeshCrypto.GroupKeys(gid, parseAdmin(gid) ?: return null, p.getInt("ep"), Base64.decode(p.getString("k"), Base64.NO_WRAP))
+            MeshCrypto.GroupKeys(gid, parseAdmin(gid) ?: return null, p.getInt("ep"), Base64.decode(p.getString("k"), Base64.NO_WRAP)).also { g ->
+                // A7: retired epochs survive an app restart for the rest of their 10-minute window (old files have no "prev")
+                val arr = p.optJSONArray("prev")
+                if (arr != null) g.restoreRetired((0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    MeshCrypto.GroupKeys.Retired(o.getInt("ep"), Base64.decode(o.getString("k"), Base64.NO_WRAP), o.getLong("until"))
+                }, System.currentTimeMillis())
+            }
         } catch (e: Exception) { Log.w("GroupKeyVault", "load failed: ${e.javaClass.simpleName}"); null }
     }
 

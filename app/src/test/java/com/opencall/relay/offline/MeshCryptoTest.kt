@@ -85,15 +85,55 @@ class MeshCryptoTest {
     }
 
     // ── group key state / rekey ──────────────────────────────────────────────
-    @Test fun `rekey keeps the previous epoch for 60 seconds then drops it`() {
+    @Test fun `current epoch decrypts, a previous epoch decrypts within 10 minutes, then it expires`() {
         val g = MeshCrypto.GroupKeys("00000000000000aa", 0xAAL, 1, key)
-        val old = g.encrypt(aad, "in flight".toByteArray())
-        val k2 = ByteArray(32) { 7 }
-        assertTrue(g.rotate(2, k2, nowMs = 1_000L))
+        val old = g.encrypt(aad, "carried".toByteArray())
+        assertTrue(g.rotate(2, ByteArray(32) { 7 }, nowMs = 1_000L))
         assertEquals(2, g.epoch)
-        assertArrayEquals("in flight".toByteArray(), g.decrypt(aad, old, nowMs = 1_000L + 59_000L))
-        assertNull(g.decrypt(aad, old, nowMs = 1_000L + 61_000L))
+        // previous epoch
+        assertArrayEquals("carried".toByteArray(), g.decrypt(aad, old, nowMs = 1_000L + 599_000L))
+        assertArrayEquals("carried".toByteArray(), g.decrypt(aad, old, nowMs = 1_000L + MeshCrypto.GroupKeys.PREVIOUS_GRACE_MS))
+        // expired epoch
+        assertNull(g.decrypt(aad, old, nowMs = 1_000L + MeshCrypto.GroupKeys.PREVIOUS_GRACE_MS + 1))
+        // current epoch, any time
         assertArrayEquals("new".toByteArray(), g.decrypt(aad, g.encrypt(aad, "new".toByteArray()), nowMs = 99_999_999L))
+    }
+
+    @Test fun `the previous 3 epochs are kept, the 4th back is dropped`() {
+        val g = MeshCrypto.GroupKeys("00000000000000aa", 0xAAL, 1, key)
+        val blobs = HashMap<Int, ByteArray>()
+        blobs[1] = g.encrypt(aad, "e1".toByteArray())
+        for (e in 2..5) { assertTrue(g.rotate(e, ByteArray(32) { e.toByte() }, nowMs = e * 1_000L)); blobs[e] = g.encrypt(aad, "e$e".toByteArray()) }
+        val now = 6_000L
+        assertEquals(5, g.epoch)
+        for (e in 2..5) assertArrayEquals("epoch $e", "e$e".toByteArray(), g.decrypt(aad, blobs[e]!!, now))   // current + 3 previous
+        assertNull("epoch 1 is 4 back", g.decrypt(aad, blobs[1]!!, now))
+    }
+
+    @Test fun `each retired epoch has its own 10 minute window from the rekey that retired it`() {
+        val g = MeshCrypto.GroupKeys("00000000000000aa", 0xAAL, 1, key)
+        val e1 = g.encrypt(aad, "e1".toByteArray())
+        g.rotate(2, ByteArray(32) { 2 }, nowMs = 0L)                       // retires epoch 1 at t=0 -> until 600 000
+        val e2 = g.encrypt(aad, "e2".toByteArray())
+        g.rotate(3, ByteArray(32) { 3 }, nowMs = 300_000L)                 // retires epoch 2 at t=300 000 -> until 900 000
+        assertArrayEquals("e1".toByteArray(), g.decrypt(aad, e1, 500_000L))
+        assertNull(g.decrypt(aad, e1, 700_000L))
+        assertArrayEquals("e2".toByteArray(), g.decrypt(aad, e2, 700_000L))
+        assertNull(g.decrypt(aad, e2, 900_001L))
+    }
+
+    @Test fun `retired epochs can be restored after a restart and expired ones are dropped`() {
+        val g = MeshCrypto.GroupKeys("00000000000000aa", 0xAAL, 1, key)
+        val e1 = g.encrypt(aad, "e1".toByteArray())
+        g.rotate(2, ByteArray(32) { 2 }, nowMs = 0L)
+        val snap = g.retiredSnapshot(100_000L)
+        assertEquals(1, snap.size)
+        val reloaded = MeshCrypto.GroupKeys("00000000000000aa", 0xAAL, 2, ByteArray(32) { 2 })
+        reloaded.restoreRetired(snap, nowMs = 100_000L)
+        assertArrayEquals("e1".toByteArray(), reloaded.decrypt(aad, e1, 200_000L))
+        val late = MeshCrypto.GroupKeys("00000000000000aa", 0xAAL, 2, ByteArray(32) { 2 })
+        late.restoreRetired(snap, nowMs = 700_000L)                       // already expired when reloaded
+        assertNull(late.decrypt(aad, e1, 700_000L))
     }
 
     @Test fun `a removed member holding only the old key cannot read the new epoch`() {
