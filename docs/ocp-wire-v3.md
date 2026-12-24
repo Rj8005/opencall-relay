@@ -771,3 +771,21 @@ All four are signed. 45 and 46 are plaintext; 47 and 50 are group-key encrypted.
   rebroadcasts the server's answer as a PTT_CTRL it sends itself; receivers accept a decision from the GO **or the active gateway**, and the server's decision wins.
 - **49 PTT_AUDIO** (**unsigned** like 1–3, encrypted): `[seq u16 BE][Opus 20 ms @ 16 kHz mono, 16 kbps]`; the speaker is the frame's srcId. Listeners hold ~200 ms (10 frames)
   in a jitter buffer ordered by the wrapping 16-bit seq. PTT never uses `mesh_frame` tunneling; the server channel carries it: binary WS frame `[0x50][channel 8][seq 2][Opus]`.
+
+### 19.7 Acknowledged mesh chat (A20) — types 51, 52
+
+TYPE_CHAT (4) carries bare text and has no id, so duplicates could only be detected by (sender, signed second, body hash) and a
+specific message could not be acknowledged. Two new types fix that. Type 4 is unchanged and still received.
+
+| type | name | dst | payload (before group encryption and the signature trailer) |
+|---|---|---|---|
+| 51 | CHAT_MSG | BROADCAST (group thread) or one node (1:1) | `msgId` 16 bytes (random) ‖ UTF-8 text, text ≤ 4096 bytes |
+| 52 | CHAT_ACK | the origin of the message | `msgId` 16 bytes |
+
+Both are signed and group-encrypted like every type ≥ 4 (no change to `UNSIGNED_TYPES`). Rules:
+
+- The receiver dedupes ONLY by `msgId` (the same text twice is two messages) and answers every copy, new or duplicate, with CHAT_ACK.
+- The sender resends CHAT_MSG as a unicast to each owed peer that has not acked, after 2 s, 4 s, 8 s … capped at 60 s, until acked or 24 h;
+  a peer that connects later gets everything it has not acked immediately. A group message is also queued in the carrier (inner type 51).
+- A 1:1 message is *delivered* when its peer acks; a group message when the first peer acks (the ack count is shown).
+- A peer that does not know 51/52 skips them as unknown types (it will not show messages from this release; send type 4 for old peers is NOT done, to avoid double display).

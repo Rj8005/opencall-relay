@@ -971,7 +971,9 @@ class OfflineCallActivity : AppCompatActivity() {
         val fromMe: Boolean,
         val transport: String = TRANSPORT_WIFI_DIRECT,
         val attachment: AttachmentRef? = null,
-        val id: Long = System.nanoTime()
+        val id: Long = System.nanoTime(),
+        /** A20: mesh chat msgId of a sent message — its sent/delivered tick is read live from MeshChatRepository. */
+        val msgId: String? = null
     )
     private val chatMessages = mutableListOf<ChatEntry>()
     private lateinit var chatAdapter: ChatAdapter
@@ -5979,6 +5981,16 @@ class OfflineCallActivity : AppCompatActivity() {
                 // TOPO 3.2: transport badge — see ChatEntry.transport's doc
                 // for why this is always "Wi-Fi Direct" in this app today,
                 // not a guess.
+                // A20: sent / delivered tick for my own mesh chat messages.
+                if (entry.fromMe && entry.msgId != null) {
+                    val acked = MeshChatRepository.get(this@OfflineCallActivity).get(entry.msgId)?.ackedBy?.size ?: 0
+                    addView(TextView(this@OfflineCallActivity).apply {
+                        text = if (acked > 0) "✓✓ delivered" + (if (acked > 1) " ($acked)" else "") else "✓ sent"
+                        textSize = 10f
+                        alpha = 0.8f
+                        setTextColor(bubbleFg)
+                    })
+                }
                 addView(TextView(this@OfflineCallActivity).apply {
                     text = "via ${entry.transport}"
                     textSize = 10f
@@ -6002,9 +6014,10 @@ class OfflineCallActivity : AppCompatActivity() {
     private fun appendChatMessage(
         text: String,
         fromMe: Boolean,
-        attachment: AttachmentRef? = null
+        attachment: AttachmentRef? = null,
+        msgId: String? = null
     ) {
-        chatMessages.add(ChatEntry(text, fromMe, attachment = attachment))
+        chatMessages.add(ChatEntry(text, fromMe, attachment = attachment, msgId = msgId))
         chatAdapter.notifyDataSetChanged()
         chatListView.post { if (chatAdapter.count > 0) chatListView.setSelection(chatAdapter.count - 1) }
         // TOPO PART B1: Messages tab's OWN ListView/adapter instance (never
@@ -6031,7 +6044,7 @@ class OfflineCallActivity : AppCompatActivity() {
             Toast.makeText(this, "Not connected", Toast.LENGTH_SHORT).show()
             return false
         }
-        appendChatMessage(text, fromMe = true)
+        appendChatMessage(text, fromMe = true, msgId = mediaTransport?.lastSentChatId)
         val threadKey = if (isGroupChatScreen) MeshFrame.BROADCAST_ID else connectedPeerId
         if (threadKey != null) recordThreadPreview(threadKey, text, fromMe = true)
         return true
@@ -6060,6 +6073,7 @@ class OfflineCallActivity : AppCompatActivity() {
      *  labeled so they're not mistaken for the current 1:1 call partner's message. */
     private fun onTransportChatMessage(fromNodeId: Long, fromName: String, text: String, isGroup: Boolean) {
         android.util.Log.d("OFFTRACE", "CHAT: shown from=${MeshFrame.hex(fromNodeId)} group=$isGroup")
+        if (activityResumed) MeshChatRepository.get(this).markThreadRead(if (isGroup) MeshFrame.BROADCAST_ID else fromNodeId)
         val label = if (isGroup) "[Group] $fromName" else fromName
         appendChatMessage("$label: $text", fromMe = false)
         val threadKey = if (isGroup) MeshFrame.BROADCAST_ID else fromNodeId
@@ -6731,6 +6745,7 @@ class OfflineCallActivity : AppCompatActivity() {
         transport.onChatMessage = { fromNodeId, fromName, text, isGroup ->
             runOnUiThread { onTransportChatMessage(fromNodeId, fromName, text, isGroup) }
         }
+        transport.onChatDelivery = { _, _ -> runOnUiThread { chatAdapter.notifyDataSetChanged(); if (::messagesChatAdapter.isInitialized) messagesChatAdapter.notifyDataSetChanged() } }
         transport.onPhraseReceived = { fromNodeId, code, seq, carrierId, hopCount ->
             runOnUiThread { onPhraseReceived(fromNodeId, code, seq, carrierId, hopCount) }
         }
@@ -8824,6 +8839,7 @@ class OfflineCallActivity : AppCompatActivity() {
         // FIX 4c: radar sweep is part of "no sensor/animation work while the
         // screen is off" too — same onResume/onPause gate as the compass above.
         activityResumed = true
+        MeshChatRepository.uiVisible = true
         updateRadarSweeping()
         // A15: tap on the "Offline mesh paused" notification (service hit the
         // Android 15 dataSync timeout) — we're foreground now, so restart it.
@@ -8848,6 +8864,7 @@ class OfflineCallActivity : AppCompatActivity() {
         try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
         stopPartyRowRefreshLoop()
         activityResumed = false
+        MeshChatRepository.uiVisible = false
         updateRadarSweeping()
     }
 

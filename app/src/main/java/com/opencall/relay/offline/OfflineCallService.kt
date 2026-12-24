@@ -54,6 +54,8 @@ class OfflineCallService : Service() {
         private const val TIMEOUT_CHANNEL_ID = "offline_call_timeout_channel"
         private const val TIMEOUT_NOTIF_ID = 2003
         const val EXTRA_RESUME_SERVICE = "resume_offline_service"
+        private const val CHAT_CHANNEL_ID = "mesh_chat_channel"
+        private const val CHAT_NOTIF_ID = 2004
         const val ACTION_START = "com.opencall.relay.offline.START"
         const val ACTION_STOP = "com.opencall.relay.offline.STOP"
 
@@ -117,10 +119,39 @@ class OfflineCallService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
+    /** A20: the service (not the chat panel) owns notification of incoming mesh chat — the repository stores the message,
+     *  this posts "N unread" whenever no chat panel is on screen. */
+    private val chatListener: (MeshChatRepository.Event) -> Unit = { ev ->
+        if (ev is MeshChatRepository.Event.Incoming && !MeshChatRepository.uiVisible) {
+            try { postChatNotification(ev.record) } catch (t: Throwable) { Log.w(TAG, "chat notification failed", t) }
+        }
+    }
+
+    private fun postChatNotification(r: MeshChatRepository.Record) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(CHAT_CHANNEL_ID, "Mesh chat", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val unread = MeshChatRepository.get(this).unreadTotal()
+        val open = PendingIntent.getActivity(
+            this, 2, Intent(this, OfflineCallActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        nm.notify(CHAT_NOTIF_ID, NotificationCompat.Builder(this, CHAT_CHANNEL_ID)
+            .setContentTitle(if (r.thread == MeshFrame.BROADCAST_ID) "Group chat · ${r.fromName}" else r.fromName)
+            .setContentText(if (unread > 1) "$unread unread messages" else r.text)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setAutoCancel(true)
+            .setNumber(unread)
+            .setContentIntent(open)
+            .build())
+    }
+
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
         createNotificationChannel()
+        MeshChatRepository.get(this).addListener(chatListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -294,6 +325,7 @@ class OfflineCallService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        MeshChatRepository.get(this).removeListener(chatListener)
         if (activeInstance === this) activeInstance = null
         releaseWakeLock()
         releaseWifiLock()

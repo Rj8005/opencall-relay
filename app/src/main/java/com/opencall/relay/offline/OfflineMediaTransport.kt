@@ -863,7 +863,7 @@ class OfflineMediaTransport(
         // isRelaySuppressionAllowlisted(header.type) is true).
         private val RELAY_SUPPRESSION_ALLOWLIST: Set<Byte> = setOf(
             TYPE_CHAT, TYPE_ROSTER, TYPE_SOS, TYPE_FIND_REQ, TYPE_FIND_RESP,
-            TYPE_POSITION, TYPE_SOS_ACK, TYPE_STORE_FWD, TYPE_SF_ACK, TYPE_PHRASE
+            TYPE_POSITION, TYPE_SOS_ACK, TYPE_STORE_FWD, TYPE_SF_ACK, TYPE_PHRASE, ChatWire.TYPE_CHAT_MSG
         )
         fun isRelaySuppressionAllowlisted(type: Byte): Boolean = type in RELAY_SUPPRESSION_ALLOWLIST
 
@@ -2709,6 +2709,9 @@ class OfflineMediaTransport(
         meshSosManager.sendFindRequest(targetNodeId)
     }
 
+    /** A20: chat goes out as TYPE_CHAT_MSG (msgId + text), is stored in the process-wide [MeshChatRepository] first, and is
+     *  resent with backoff (see [chatResendTick]) to every owed peer until it acks or 24 h pass. Group messages are
+     *  additionally queued in the carrier for peers that are away; the carrier hands them over when they next connect. */
     private fun enqueueChatSend(dst: Long, text: String): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_CHAT_PAYLOAD_BYTES) {
@@ -2720,25 +2723,90 @@ class OfflineMediaTransport(
             return false
         }
         val handler = chatHandler ?: return false
+        val id = ChatWire.newId()
+        val idHex = ChatWire.hex(id)
+        lastSentChatId = idHex
+        val payload = ChatWire.encodeMsg(id, text)
+        chatRepo.addOutgoing(idHex, dst, localNodeId, text)
         return handler.post {
-            val signedChat = if (dst == MeshFrame.BROADCAST_ID) signForCarry(dst, TYPE_CHAT, bytes) else null
-            if (signedChat != null) writeRawFrame(localNodeId, dst, TYPE_CHAT, bytes, preSigned = signedChat) else writeFrame(dst, TYPE_CHAT, bytes)
-            log("MEDIA: chat sent len=${bytes.size} dst=${if (dst == MeshFrame.BROADCAST_ID) "broadcast" else MeshFrame.hex(dst)}")
-            // PHASE 6 TRACK A5: group chat also rides the generalized carrier, so
-            // a member who's currently out of range gets it when they return —
-            // 1:1 direct chat is unchanged/not carried (out of this track's
-            // stated scope). Peers already in the roster just got this live via
-            // the writeFrame above, so they're pre-seeded as already-delivered —
-            // only someone who reconnects LATER will ever be offered it.
+            val signedChat = if (dst == MeshFrame.BROADCAST_ID) signForCarry(dst, ChatWire.TYPE_CHAT_MSG, payload) else null
+            if (signedChat != null) writeRawFrame(localNodeId, dst, ChatWire.TYPE_CHAT_MSG, payload, preSigned = signedChat) else writeFrame(dst, ChatWire.TYPE_CHAT_MSG, payload)
+            log("CHAT: sent msgId=$idHex len=${bytes.size} dst=${if (dst == MeshFrame.BROADCAST_ID) "broadcast" else MeshFrame.hex(dst)}")
             if (dst == MeshFrame.BROADCAST_ID) {
-                val alreadyPresent = routingTable.roster().map { it.nodeId }.toSet()
+                // A carrier copy for members who are out of range now. Acks for the LIVE copy come back as TYPE_CHAT_ACK
+                // (chatResendTick resends to whoever has not acked), so nobody is pre-seeded as "delivered" any more.
                 carrier.put(
-                    MeshCarrier.newMsgId(), localNodeId, MeshFrame.BROADCAST_ID, TYPE_CHAT, signedChat!!,
+                    MeshCarrier.newMsgId(), localNodeId, MeshFrame.BROADCAST_ID, ChatWire.TYPE_CHAT_MSG, signedChat!!,
                     expiryMins = 24 * 60,
-                    alreadyDeliveredTo = alreadyPresent,
+                    alreadyDeliveredTo = emptySet(),
                     signed = true
                 )
             }
+            scheduleChatResendTick()
+        }
+    }
+
+    /** Id of the chat message most recently handed to [enqueueChatSend] (UI uses it to show sent/delivered). */
+    @Volatile var lastSentChatId: String? = null
+    var onChatDelivery: ((msgId: String, ackedBy: Int) -> Unit)? = null
+    private val chatRepo: MeshChatRepository by lazy { MeshChatRepository.get(context) }
+    private val chatResendScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun scheduleChatResendTick() {
+        if (!chatResendScheduled.compareAndSet(false, true)) return
+        chatHandler?.postDelayed({ chatResendScheduled.set(false); chatResendTick() }, 2_000L) ?: chatResendScheduled.set(false)
+    }
+
+    /** Runs on the chat write thread. */
+    private fun chatResendTick() {
+        if (!running.get()) return
+        val me = localNodeId
+        val due = chatRepo.dueResends({ thread ->
+            if (thread == MeshFrame.BROADCAST_ID) routingTable.roster().map { it.nodeId }.filter { it != me }.toSet() else setOf(thread)
+        })
+        for (d in due) {
+            val payload = ChatWire.encodeMsg(ChatWire.unhex(d.record.msgId), d.record.text)
+            d.targets.forEach { writeFrame(it, ChatWire.TYPE_CHAT_MSG, payload) }
+            chatRepo.noteResent(d.record.msgId)
+            log("CHAT: resent msgId=${d.record.msgId} attempt=${d.record.attempts + 1} to=${d.targets.size} peer(s)")
+        }
+        if (chatRepo.hasOutstanding()) scheduleChatResendTick()
+    }
+
+    /** A peer just resolved: send it whatever it has not acked, at once (no waiting for the backoff). */
+    private fun resendChatsToNewPeer(peerId: Long) {
+        val pending = chatRepo.dueForNewPeer(peerId)
+        if (pending.isEmpty()) return
+        chatHandler?.post {
+            pending.forEach { writeFrame(peerId, ChatWire.TYPE_CHAT_MSG, ChatWire.encodeMsg(ChatWire.unhex(it.msgId), it.text)) }
+            log("CHAT: flushed ${pending.size} unacked message(s) to new peer ${MeshFrame.hex(peerId)}")
+            scheduleChatResendTick()
+        }
+    }
+
+    private fun handleChatMsgFrame(header: MeshFrame.Header, payload: ByteArray) {
+        val (idHex, text) = ChatWire.decodeMsg(payload) ?: run { logW("MEDIA: malformed chat msg len=${payload.size}"); return }
+        if (payload.size > MAX_CHAT_PAYLOAD_BYTES + ChatWire.ID_LEN) { logW("MEDIA: oversized chat msg — ignoring"); return }
+        val isGroup = header.dstId == MeshFrame.BROADCAST_ID
+        val thread = if (isGroup) MeshFrame.BROADCAST_ID else header.srcId
+        val fromName = nameFor(header.srcId)
+        val isNew = chatRepo.receive(idHex, thread, header.srcId, fromName, text)
+        Log.d("OFFTRACE", if (isNew) "CHAT: stored msgId=$idHex from=${MeshFrame.hex(header.srcId)} group=$isGroup"
+                          else "CHAT: duplicate msgId=$idHex from=${MeshFrame.hex(header.srcId)} (re-acked)")
+        // Ack EVERY copy, new or duplicate: the sender stops resending only when an ack reaches it.
+        if (header.srcId != localNodeId) {
+            (chatHandler ?: mainHandler).post { writeFrame(header.srcId, ChatWire.TYPE_CHAT_ACK, ChatWire.encodeAck(ChatWire.unhex(idHex))) }
+            Log.d("OFFTRACE", "CHAT: acked msgId=$idHex to=${MeshFrame.hex(header.srcId)}")
+        }
+        if (isNew) mainHandler.post { onChatMessage?.invoke(header.srcId, fromName, text, isGroup) }
+    }
+
+    private fun handleChatAckFrame(header: MeshFrame.Header, payload: ByteArray) {
+        val idHex = ChatWire.decodeAck(payload) ?: return
+        if (chatRepo.markAcked(idHex, header.srcId)) {
+            val n = chatRepo.get(idHex)?.ackedBy?.size ?: 1
+            Log.d("OFFTRACE", "CHAT: delivered msgId=$idHex ackedBy=$n from=${MeshFrame.hex(header.srcId)}")
+            mainHandler.post { onChatDelivery?.invoke(idHex, n) }
         }
     }
 
@@ -4450,6 +4518,7 @@ class OfflineMediaTransport(
         // target's end, so a peer that already saw a given message via some
         // other path never gets re-processed for it.
         carrier.offerTo(peerId)
+        resendChatsToNewPeer(peerId)   // A20: unacked chats go to every newly connected peer at once
         sendGroupKeyTo(peerId)   // B4: admin hands the group key to every newly resolved member (no-op for non-admins)
         if (isGroupOwner) {
             log("MESH: GO accepted peer ${MeshFrame.hex(peerId)}, group size ${routingTable.size()}")
@@ -5811,6 +5880,8 @@ class OfflineMediaTransport(
                 if (audioFrameCountRecv % 50 == 0) log("MEDIA: recv audio $audioFrameCountRecv")
             }
             TYPE_CHAT -> handleChatFrame(header, payload)
+            ChatWire.TYPE_CHAT_MSG -> handleChatMsgFrame(header, payload)
+            ChatWire.TYPE_CHAT_ACK -> handleChatAckFrame(header, payload)
             TYPE_PHRASE -> handlePhraseFrame(header, payload, carrierInfo)
             // TYPE_VOICE_NOTE(36) retired — see its own doc. Step 3:
             // TYPE_ATTACHMENT_REQUEST/DATA are always unicast (never
@@ -6156,6 +6227,8 @@ class OfflineMediaTransport(
     private fun maxPayloadFor(type: Byte): Int {
         val base = when (type) {
             TYPE_CHAT -> MAX_CHAT_PAYLOAD_BYTES
+            ChatWire.TYPE_CHAT_MSG -> MAX_CHAT_PAYLOAD_BYTES + ChatWire.ID_LEN
+            ChatWire.TYPE_CHAT_ACK -> MAX_CONTROL_PAYLOAD_BYTES
             // TYPE_VOICE_NOTE(36) deliberately absent — retired (Step 3),
             // falls to the else branch below; nothing sends it anymore, and
             // a stray/legacy frame of that type should be bounded
