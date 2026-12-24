@@ -36,8 +36,13 @@ object OcpContacts {
 
     /** Same rules as pwa/ocp-route.js parseContact: S12, plus the older formats https://<host>/?add=<@name|ocp>,
      *  https://<host>/u/<name>, a bare "ocp:<64 hex>", "@name" or "name". Null when nothing usable. */
+    /** Q3: a contact link / QR / typed address is never longer than this; anything bigger is rejected unread. */
+    const val MAX_LINK_CHARS = 512
+
     fun parseContact(raw: String): Parsed? {
+        if (raw.length > MAX_LINK_CHARS * 4) return null
         var s = raw.trim()
+        if (s.length > MAX_LINK_CHARS) return null
         if (s.regionMatches(0, "ocp://contact?", 0, 14, ignoreCase = true)) {
             val q = queryMap(s.substring(14))
             val o = (q["o"] ?: "").trim().lowercase()
@@ -60,14 +65,17 @@ object OcpContacts {
         return if (NAME_RE.matches(name)) Parsed(null, name) else null
     }
 
-    private fun queryMap(q: String): Map<String, String> = q.split('&').filter { it.contains('=') }.associate {
+    private fun queryMap(q: String): Map<String, String> = q.split('&').filter { it.contains('=') }.mapNotNull {
         val i = it.indexOf('=')
-        java.net.URLDecoder.decode(it.substring(0, i), "UTF-8") to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
-    }
+        try { java.net.URLDecoder.decode(it.substring(0, i), "UTF-8") to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8") }
+        catch (_: IllegalArgumentException) { null }               // Q3: a malformed %-escape drops that pair, never crashes the scan
+    }.toMap()
 
     /** "@alice", "alice", "ocp:<64hex>", an S12 link, or any older link/QR format (an "ocp:<64hex>" inside other text still counts). */
     fun parseTarget(raw: String): Target? {
+        if (raw.length > MAX_LINK_CHARS * 4) return null
         val s = raw.trim()
+        if (s.length > MAX_LINK_CHARS) return null
         parseContact(s)?.let { p -> p.ocp?.let { return Target.Address(it) }; p.username?.let { return Target.Username(it) } }
         Regex("ocp:([0-9a-fA-F]{64})").find(s)?.let { return Target.Address("ocp:" + it.groupValues[1].lowercase()) }
         val u = AccountCrypto.normalizeUsername(s)

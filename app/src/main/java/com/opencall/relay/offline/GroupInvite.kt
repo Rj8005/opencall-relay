@@ -54,7 +54,7 @@ object GroupInvite {
     }
 
     fun toTxt(sealed: ByteArray): String = Base64.getEncoder().encodeToString(sealed)
-    fun fromTxt(v: String): ByteArray? = try { Base64.getDecoder().decode(v) } catch (_: Exception) { null }
+    fun fromTxt(v: String): ByteArray? = if (v.length > TXT_CHUNK * 2) null else try { Base64.getDecoder().decode(v) } catch (_: Exception) { null }
     fun pkToTxt(edPub: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(edPub)
     fun pkFromTxt(v: String): ByteArray? = try { Base64.getUrlDecoder().decode(v).takeIf { it.size == 32 } } catch (_: Exception) { null }
 
