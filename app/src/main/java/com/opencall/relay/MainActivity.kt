@@ -158,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         // Every permission this Activity needs is now requested at its own
         // point of use instead.
         setupTabShell()
+        checkForUpdate()
 
         // ONBOARDING REWRITE: three swipeable screens (what this is / the
         // three things it does / your name only), replacing the old single
@@ -216,6 +217,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ── PART 1: three-tab shell ──────────────────────────────────────────
+
+    /** L3: at most once per 12 h, off the main thread, silent on any failure; the banner only links to the download page. */
+    private fun checkForUpdate() {
+        val prefs = getSharedPreferences("opencall", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("update_check_at", 0L) < 12 * 3_600_000L) return
+        prefs.edit().putLong("update_check_at", now).apply()
+        Thread({
+            val info = UpdateCheck.fetch()
+            if (UpdateCheck.isNewer(info, BuildConfig.VERSION_CODE)) runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                com.google.android.material.snackbar.Snackbar.make(binding.root, "A new version of OpenCall is available", com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
+                    .setAction("Download") { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(LegalLinks.DOWNLOAD))) } catch (_: Exception) { } }
+                    .show()
+            }
+        }, "UpdateCheck").start()
+    }
 
     private fun setupTabShell() {
         internationalScreen = InternationalCallScreen(this, binding.tabInternational)
