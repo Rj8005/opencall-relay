@@ -17,14 +17,33 @@ class VideoScaleTest {
         t = l.feed(highRtt, t, 1); assertEquals(AdaptiveLadder.Level.P540_24, l.level)       // 5th sample
         t = l.feed(highRtt, t, 9); assertEquals(AdaptiveLadder.Level.P540_24, l.level)       // < 10 s since the step
         t = l.feed(highRtt, t, 2); assertEquals(AdaptiveLadder.Level.P360_15, l.level)
-        t = l.feed(highRtt, t, 30); assertEquals(AdaptiveLadder.Level.AUDIO_ONLY, l.level)
-        l.feed(highRtt, t, 30); assertEquals(AdaptiveLadder.Level.AUDIO_ONLY, l.level)       // floor
-        assertFalse(l.level.videoOn)
+        t = l.feed(highRtt, t, 60); assertEquals(AdaptiveLadder.Level.P360_15, l.level)     // 400 ms is slow, not failed: video stays on
+        assertTrue(l.level.videoOn)
+    }
+
+    @Test fun `audio only only after the link has failed for 10 s`() {
+        val dead = AdaptiveLadder.Sample(rttMs = 3_000, queueAgeMs = 2_000, cryptoAvgMs = 0.3)
+        val l = AdaptiveLadder(level = AdaptiveLadder.Level.P360_15); var t = 0L
+        t = l.feed(dead, t, 9); assertEquals(AdaptiveLadder.Level.P360_15, l.level)
+        l.feed(dead, t, 3); assertEquals(AdaptiveLadder.Level.AUDIO_ONLY, l.level)
+    }
+
+    @Test fun `one RTT spike is a median outlier and never steps down`() {
+        val l = AdaptiveLadder(); var t = 0L
+        repeat(30) { t = l.feed(good, t, 2); l.update(AdaptiveLadder.Sample(900, 20, 0.3), t); t += 1_000 }
+        assertEquals(AdaptiveLadder.Level.P720_30, l.level)
+    }
+
+    @Test fun `a new call starts at the top level after force`() {
+        val l = AdaptiveLadder(level = AdaptiveLadder.Level.AUDIO_ONLY)
+        l.force(AdaptiveLadder.Level.P720_30, 0L)
+        assertEquals(AdaptiveLadder.Level.P720_30, l.level)
+        l.feed(good, 1_000, 60); assertEquals(AdaptiveLadder.Level.P720_30, l.level)
     }
 
     @Test fun `single or short spikes never step down`() {
         val l = AdaptiveLadder(); var t = 0L
-        repeat(20) { t = l.feed(highRtt, t, 4); t = l.feed(good, t, 1) }                      // 4 s bad, 1 s good, forever
+        repeat(20) { t = l.feed(highRtt, t, 3); t = l.feed(good, t, 2) }                      // 3 s bad, 2 s good, forever
         assertEquals(AdaptiveLadder.Level.P720_30, l.level)
         l.update(AdaptiveLadder.Sample(40, 20, 9.0), t); assertEquals(AdaptiveLadder.Level.P720_30, l.level)   // one 9 ms crypto sample
     }
@@ -55,7 +74,7 @@ class VideoScaleTest {
     @Test fun `a non-stable sample restarts the stable clock`() {
         val l = AdaptiveLadder(level = AdaptiveLadder.Level.P540_24); var t = 0L
         t = l.feed(good, t, 15)
-        t = l.feed(AdaptiveLadder.Sample(rttMs = 200, queueAgeMs = 20, cryptoAvgMs = 0.3), t, 1)   // between up and down thresholds: hold
+        t = l.feed(AdaptiveLadder.Sample(rttMs = 200, queueAgeMs = 20, cryptoAvgMs = 0.3), t, 3)   // between up and down thresholds (median 200): hold
         t = l.feed(good, t, 15); assertEquals(AdaptiveLadder.Level.P540_24, l.level)
         l.feed(good, t, 8); assertEquals(AdaptiveLadder.Level.P720_30, l.level)
     }

@@ -18,6 +18,8 @@ class AdaptiveLadder(private val config: Config = Config(), level: Level = Level
     data class Config(
         /** RTT above this for [rttDownSamples] consecutive 1 s samples (= 5 s). */
         val rttDownMs: Long = 250, val rttDownSamples: Int = 5,
+        /** AUDIO_ONLY only when the link has FAILED: median RTT above [failRttMs] for [failSamples] consecutive samples (= 10 s). */
+        val failRttMs: Long = 1_000, val failSamples: Int = 10,
         /** Oldest queued video frame older than this for [queueDownSamples] consecutive samples. */
         val queueAgeDownMs: Long = 300, val queueDownSamples: Int = 2,
         /** Smoothed per-frame media crypto cost above this for [cryptoDownSamples] samples: the frame-processing budget is exhausted. */
@@ -32,25 +34,36 @@ class AdaptiveLadder(private val config: Config = Config(), level: Level = Level
 
     var level: Level = level; private set
     private var rttRun = 0
+    private var failRun = 0
+    private val lastRtts = ArrayDeque<Long>()
+    /** Median of the last 3 RTT samples (fewer at the start): one outlier can never be the value that is judged. */
+    private fun medianRtt(r: Long?): Long? {
+        if (r != null) { lastRtts.addLast(r); while (lastRtts.size > 3) lastRtts.removeFirst() }
+        if (lastRtts.isEmpty()) return null
+        return lastRtts.sorted()[lastRtts.size / 2]
+    }
     private var queueRun = 0
     private var cryptoRun = 0
     private var stableSinceMs = -1L
     private var lastChangeMs = Long.MIN_VALUE / 2
 
     /** Used when a level could not actually be applied (camera would not restart): back to the level that worked, and stay a while. */
-    fun force(to: Level, nowMs: Long) { level = to; lastChangeMs = nowMs; rttRun = 0; queueRun = 0; cryptoRun = 0; stableSinceMs = -1L }
+    fun force(to: Level, nowMs: Long) { level = to; lastChangeMs = nowMs; rttRun = 0; failRun = 0; queueRun = 0; cryptoRun = 0; stableSinceMs = -1L; lastRtts.clear() }
 
     /** Feed one measurement (about once a second); returns the (possibly new) level. */
     fun update(s: Sample, nowMs: Long): Level {
-        rttRun = if ((s.rttMs ?: 0L) > config.rttDownMs) rttRun + 1 else 0
+        val rtt = medianRtt(s.rttMs)
+        rttRun = if ((rtt ?: 0L) > config.rttDownMs) rttRun + 1 else 0
+        failRun = if ((rtt ?: 0L) > config.failRttMs) failRun + 1 else 0
         queueRun = if (s.queueAgeMs > config.queueAgeDownMs) queueRun + 1 else 0
         cryptoRun = if (s.cryptoAvgMs > config.cryptoDownMs) cryptoRun + 1 else 0
         val sustainedBad = rttRun >= config.rttDownSamples || queueRun >= config.queueDownSamples || cryptoRun >= config.cryptoDownSamples
-        val stable = (s.rttMs ?: 0L) < config.rttUpMs && s.queueAgeMs < config.queueAgeUpMs && s.cryptoAvgMs < config.cryptoUpMs
+        val stable = (rtt ?: 0L) < config.rttUpMs && s.queueAgeMs < config.queueAgeUpMs && s.cryptoAvgMs < config.cryptoUpMs
         val gapOk = nowMs - lastChangeMs >= config.minStepGapMs
         if (sustainedBad) {
             stableSinceMs = -1L
-            if (gapOk && level != Level.AUDIO_ONLY) {
+            val floor = if (failRun >= config.failSamples) Level.AUDIO_ONLY else Level.P360_15
+            if (gapOk && level.ordinal < floor.ordinal) {
                 level = Level.values()[level.ordinal + 1]; lastChangeMs = nowMs; rttRun = 0; queueRun = 0; cryptoRun = 0
             }
         } else if (stable) {
