@@ -52,6 +52,27 @@ object MeshCrypto {
     fun encrypt(key: ByteArray, aad: ByteArray, plaintext: ByteArray, random: SecureRandom = SecureRandom()): ByteArray =
         encrypt(key, aad, plaintext, ByteArray(NONCE_BYTES).also { random.nextBytes(it) })
 
+    /** A23: the per-frame path. Same wire format (nonce || ciphertext || tag, RFC 8439) as [encrypt]; differs only in HOW it is
+     *  computed: the platform's native ChaCha20-Poly1305 (Conscrypt/JCE) on a cached per-thread Cipher, a counter nonce
+     *  ([NonceCounter]: no SecureRandom call per frame), and ONE output allocation. Falls back to the BouncyCastle path. */
+    fun encryptFrame(key: ByteArray, aad: ByteArray, plaintext: ByteArray, nonces: NonceCounter): ByteArray {
+        val nonce = nonces.next()
+        return FastAead.encrypt(key, aad, plaintext, nonce) ?: encrypt(key, aad, plaintext, nonce)
+    }
+
+    /** A23: unique 12-byte nonces without a per-frame RNG call: a random 96-bit start, then +1 per frame. */
+    class NonceCounter(random: SecureRandom = SecureRandom()) {
+        private val n = ByteArray(NONCE_BYTES).also { random.nextBytes(it) }
+        @Synchronized fun next(): ByteArray {
+            var i = NONCE_BYTES - 1
+            while (i >= 0) { n[i]++; if (n[i] != 0.toByte()) break; i-- }
+            return n.copyOf()
+        }
+    }
+
+    /** The BouncyCastle implementation, kept as the reference and fallback ([encryptFrame]/[decrypt] try the platform first). */
+    fun encryptBc(key: ByteArray, aad: ByteArray, plaintext: ByteArray, nonce: ByteArray): ByteArray = encrypt(key, aad, plaintext, nonce)
+
     fun encrypt(key: ByteArray, aad: ByteArray, plaintext: ByteArray, nonce: ByteArray): ByteArray {
         require(key.size == KEY_BYTES && nonce.size == NONCE_BYTES)
         val c = ChaCha20Poly1305()
@@ -64,6 +85,16 @@ object MeshCrypto {
 
     /** Null when the blob is too short or the tag does not verify (wrong key/epoch, tampered, wrong header). */
     fun decrypt(key: ByteArray, aad: ByteArray, blob: ByteArray): ByteArray? {
+        if (blob.size < OVERHEAD || key.size != KEY_BYTES) return null
+        when (val r = FastAead.decrypt(key, aad, blob)) {
+            is FastAead.Result.Plain -> return r.bytes
+            FastAead.Result.BadTag -> return null
+            FastAead.Result.Unavailable -> Unit
+        }
+        return decryptBc(key, aad, blob)
+    }
+
+    fun decryptBc(key: ByteArray, aad: ByteArray, blob: ByteArray): ByteArray? {
         if (blob.size < OVERHEAD || key.size != KEY_BYTES) return null
         return try {
             val c = ChaCha20Poly1305()
@@ -109,8 +140,11 @@ object MeshCrypto {
             return true
         }
 
-        fun encrypt(aad: ByteArray, plaintext: ByteArray, random: SecureRandom = SecureRandom()): ByteArray =
-            MeshCrypto.encrypt(key, aad, plaintext, random)
+        private val nonces = NonceCounter()
+
+        /** A23: counter nonce + platform cipher. Pass [random] only to force the old random-nonce BC path (tests/vectors). */
+        fun encrypt(aad: ByteArray, plaintext: ByteArray, random: SecureRandom? = null): ByteArray =
+            if (random == null) MeshCrypto.encryptFrame(key, aad, plaintext, nonces) else MeshCrypto.encrypt(key, aad, plaintext, random)
 
         /** Tries the current epoch, then each retired epoch still inside its window, newest first. */
         fun decrypt(aad: ByteArray, blob: ByteArray, nowMs: Long): ByteArray? {
