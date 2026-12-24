@@ -3850,6 +3850,7 @@ class OfflineMediaTransport(
         val ht = HandlerThread("MediaChatWrite").also { it.guarded().start() }
         chatThread = ht
         chatHandler = Handler(ht.looper)
+        mediaRx.open()
         // PHASE 5BC: warm start — the mesh session becoming active is what starts
         // GPS now, not an SOS press (see OfflineLocationProvider's class doc for
         // why the old cold-start-on-SOS design always reported "no GPS fix").
@@ -3959,6 +3960,7 @@ class OfflineMediaTransport(
         chatThread?.quitSafely()
         chatThread = null
         chatHandler = null
+        mediaRx.close()
         // PHASE 5A/5BC: stop the SOS/position repeat timers and balance whatever
         // ref-counts start() left behind — safe to call even if nothing was ever
         // started (see each provider's own clamped ref-count).
@@ -5239,13 +5241,36 @@ class OfflineMediaTransport(
      *  pure demux, no codec/media work, so the GO never decodes a call it isn't
      *  party to. */
     private val meshStats = MeshStats()
+    private val mediaRx = MediaRxPool()
+
+    private fun isMediaRxType(type: Byte): Boolean =
+        type == TYPE_CONFIG || type == TYPE_FRAME || type == TYPE_AUDIO || type == PttModel.TYPE_PTT_AUDIO
+
+    /** A22: local consumption of a routed frame. Media (still encrypted) goes to the pool; everything else runs inline. */
+    private fun deliverLocal(header: MeshFrame.Header, payload: ByteArray, signedTsSec: Long?, offload: Boolean) {
+        if (!offload) { dispatchLocal(header, payload, signedTsSec = signedTsSec); return }
+        val kind = when (header.type) {
+            TYPE_FRAME -> MediaRxPool.Kind.VIDEO
+            TYPE_CONFIG -> MediaRxPool.Kind.CONFIG
+            else -> MediaRxPool.Kind.AUDIO
+        }
+        val ok = mediaRx.submit(kind, header.srcId) {
+            val plain = decryptIncoming(header, payload)
+            if (plain == null) statDrop(header.type, "decrypt-fail") else dispatchLocal(header, plain, signedTsSec = signedTsSec)
+        }
+        if (!ok) statDrop(header.type, "rx-queue-full")
+    }
 
     /** A19: counts one dropped frame and emits the 10 s summary line when due (called from read threads; cheap). */
     private fun statDrop(type: Byte, reason: String) { meshStats.drop(type, reason) }
 
     private fun routeFrame(header: MeshFrame.Header, payload: ByteArray, fromLink: PeerLink) {
         meshStats.rx(header.type)
-        meshStats.summaryIfDue()?.let { Log.d("OFFTRACE", it) }
+        meshStats.summaryIfDue()?.let {
+            Log.d("OFFTRACE", it)
+            // A22: per-link lane depth/oldest-age, same cadence and tag as the frame counters.
+            routingTable.all().forEach { l -> Log.d("OFFTRACE", "STATS: lanes peer=${MeshFrame.hex(l.nodeId)} ${l.laneStats()}") }
+        }
         // OCP PHASE 0.2: piggybacks on read-thread traffic already happening
         // every frame (same pattern as maybeEvaluateTileBudget) — internally
         // throttled to 1/sec per peer, see maybeLogPeerLatency.
@@ -5292,7 +5317,10 @@ class OfflineMediaTransport(
         val rPayload = resolved.payload
         // B4: [rPayload] stays the on-wire bytes (forwarding is byte-for-byte, a relay needs no key); every LOCAL consumer
         // below — dedupe, SUBSCRIBE, dispatch — works on [plain]. A frame we cannot decrypt is dropped.
-        val plain = decryptIncoming(rHeader, rPayload) ?: run { statDrop(rHeader.type, "decrypt-fail"); return }
+        // A22: media (1/2/3 and PTT audio 49) is decrypted and fed to its decoder on the MediaRxPool, never on this reader
+        // thread — control frames (chat, SOS, acks) behind a video frame on the same socket no longer wait for the decoder.
+        val offload = isMediaRxType(rHeader.type)
+        val plain = if (offload) rPayload else (decryptIncoming(rHeader, rPayload) ?: run { statDrop(rHeader.type, "decrypt-fail"); return })
 
         // PHASE 5A/5BC dedupe hook — meshSosManager.isSosFindType is the single
         // source of truth for this scope: TYPE_SOS (20) / TYPE_FIND_REQ (21) /
@@ -5353,11 +5381,11 @@ class OfflineMediaTransport(
         when {
             rHeader.dstId == localNodeId -> {
                 logIfRelayed(rHeader, fromLink)
-                dispatchLocal(rHeader, plain, signedTsSec = signedTsSec)
+                deliverLocal(rHeader, plain, signedTsSec, offload)
             }
             rHeader.dstId == MeshFrame.BROADCAST_ID -> {
                 logIfRelayed(rHeader, fromLink)
-                dispatchLocal(rHeader, plain, signedTsSec = signedTsSec)
+                deliverLocal(rHeader, plain, signedTsSec, offload)
                 // PHASE 8 STEP 3: TYPE_AUDIO stops being relayed raw once
                 // GO-mixing has taken over for this call — tickGoMix's own
                 // unicast distribution replaces it entirely. Every other

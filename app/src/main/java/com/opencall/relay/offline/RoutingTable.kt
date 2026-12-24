@@ -134,6 +134,18 @@ class PeerLink(
         // private HEADER_SIZE constant.
         private const val PAYLOAD_OFFSET = 23
         private const val NAL_TYPE_IDR = 5
+        private const val TYPE_AUDIO_TS: Byte = 38
+        private const val TYPE_PTT_AUDIO: Byte = 49
+
+        /** A22: the lane a wire type belongs to. VIDEO = 2 and its timestamped/low-layer forms 37 and 40; AUDIO = 3, 38 and
+         *  PTT audio 49; everything else — chat, SOS, acks, config (1, 39), roster, calls — is CONTROL. The timestamped and low
+         *  types USED to fall into CONTROL (only 2 and 3 were recognised), so every relayed video frame to a modern peer sat
+         *  in the never-drop control queue ahead of audio, and could evict a chat frame when it overflowed. */
+        fun laneOfType(type: Byte): Lane = when (type) {
+            TYPE_FRAME, TYPE_FRAME_TS, TYPE_FRAME_LOW -> Lane.VIDEO
+            TYPE_AUDIO, TYPE_AUDIO_TS, TYPE_PTT_AUDIO -> Lane.AUDIO
+            else -> Lane.CONTROL
+        }
 
         /** Scans an ENCODED TYPE_FRAME's raw H.264 Annex-B payload for a NAL
          *  unit of type 5 (coded slice of an IDR picture), at either a 3- or
@@ -220,9 +232,11 @@ class PeerLink(
     // TYPE_FRAME_LOW.
     @Volatile var supportsSimulcast: Boolean = false
 
-    private val controlQueue = ArrayBlockingQueue<ByteArray>(policy.controlQueue)
-    private val audioQueue = ArrayBlockingQueue<ByteArray>(policy.audioQueueChunks)
-    private val videoQueue = ArrayBlockingQueue<ByteArray>(policy.videoQueueFrames)
+    /** A22: a queued wire frame plus when it was queued, so a lane's depth AND age can be reported. */
+    private class Timed(val bytes: ByteArray, val atNanos: Long = System.nanoTime())
+    private val controlQueue = ArrayBlockingQueue<Timed>(policy.controlQueue)
+    private val audioQueue = ArrayBlockingQueue<Timed>(policy.audioQueueChunks)
+    private val videoQueue = ArrayBlockingQueue<Timed>(policy.videoQueueFrames)
     // 60% of the video budget, rounded (8 frames -> 5, the former constant).
     private val videoHighWaterMark = (policy.videoQueueFrames * 0.6).roundToInt().coerceAtLeast(1)
 
@@ -267,7 +281,8 @@ class PeerLink(
                 while (true) {
                     itemAvailable.acquire()
                     if (closed && controlQueue.isEmpty() && audioQueue.isEmpty() && videoQueue.isEmpty()) break
-                    val frame = controlQueue.poll() ?: audioQueue.poll() ?: videoQueue.poll() ?: continue
+                    // A22: strict priority — control (chat, SOS, PTT ctrl, acks) > audio > video.
+                    val frame = (controlQueue.poll() ?: audioQueue.poll() ?: videoQueue.poll() ?: continue).bytes
                     dataOut.write(frame)
                     dataOut.flush()
                 }
@@ -318,7 +333,7 @@ class PeerLink(
         }
     }
 
-    private enum class Lane { CONTROL, AUDIO, VIDEO }
+    enum class Lane { CONTROL, AUDIO, VIDEO }
 
     /** TYPE_FRAME (video) is the only droppable lane. TYPE_CONFIG (csd) is
      *  deliberately classified CONTROL, not video — it is tiny, sent rarely,
@@ -329,11 +344,7 @@ class PeerLink(
      *  treated as CONTROL (never dropped) since there's nothing to classify. */
     private fun classifyLane(frame: ByteArray): Lane {
         if (frame.size <= TYPE_BYTE_OFFSET) return Lane.CONTROL
-        return when (frame[TYPE_BYTE_OFFSET]) {
-            TYPE_FRAME -> Lane.VIDEO
-            TYPE_AUDIO -> Lane.AUDIO
-            else -> Lane.CONTROL
-        }
+        return laneOfType(frame[TYPE_BYTE_OFFSET])
     }
 
     /** Control/audio: sized generously enough that a functioning socket never
@@ -343,10 +354,11 @@ class PeerLink(
      *  still does not drop the NEW frame — it evicts the single oldest
      *  same-lane entry instead and logs loudly, since that is a genuine
      *  anomaly worth knowing about, not routine backpressure. */
-    private fun enqueueNeverDrop(queue: ArrayBlockingQueue<ByteArray>, frame: ByteArray, laneName: String) {
-        if (!queue.offer(frame)) {
+    private fun enqueueNeverDrop(queue: ArrayBlockingQueue<Timed>, frame: ByteArray, laneName: String) {
+        val t = Timed(frame)
+        if (!queue.offer(t)) {
             queue.poll()
-            queue.offer(frame)
+            queue.offer(t)
             if (laneName == "audio") totalAudioDrops.incrementAndGet()
             Log.w("OFFTRACE", "MESH: $laneName queue to peer=${MeshFrame.hex(nodeId)} FULL (unexpected) — oldest evicted")
         }
@@ -358,9 +370,10 @@ class PeerLink(
         while (videoQueue.size > videoHighWaterMark) {
             if (evictOneVideoFrame()) dropped = true else break
         }
-        if (!videoQueue.offer(frame)) {
+        val t = Timed(frame)
+        if (!videoQueue.offer(t)) {
             if (evictOneVideoFrame()) dropped = true
-            videoQueue.offer(frame)
+            videoQueue.offer(t)
         }
         itemAvailable.release()
         if (dropped) recordVideoDrop()
@@ -377,7 +390,7 @@ class PeerLink(
     private fun evictOneVideoFrame(): Boolean {
         val it = videoQueue.iterator()
         while (it.hasNext()) {
-            if (!frameCarriesIdr(it.next())) {
+            if (!frameCarriesIdr(it.next().bytes)) {
                 it.remove()
                 return true
             }
@@ -402,7 +415,13 @@ class PeerLink(
     // beyond the underlying concurrent collections'/atomics' own.
     /** Non-destructive (ArrayBlockingQueue.toList() copies, doesn't drain) —
      *  used by RoutingTableTest to verify IDR-preserving eviction order. */
-    fun videoQueueSnapshot(): List<ByteArray> = videoQueue.toList()
+    fun videoQueueSnapshot(): List<ByteArray> = videoQueue.toList().map { it.bytes }
+
+    /** A22: "ctl=depth/oldestAgeMs aud=... vid=..." — the age is how long the OLDEST queued frame has been waiting. */
+    fun laneStats(nowNanos: Long = System.nanoTime()): String {
+        fun s(q: ArrayBlockingQueue<Timed>): String = "${q.size}/${q.peek()?.let { (nowNanos - it.atNanos) / 1_000_000 } ?: 0}ms"
+        return "ctl=${s(controlQueue)} aud=${s(audioQueue)} vid=${s(videoQueue)}"
+    }
     fun videoQueueDepth(): Int = videoQueue.size
     fun audioQueueDepth(): Int = audioQueue.size
     fun videoQueueCapacity(): Int = policy.videoQueueFrames
