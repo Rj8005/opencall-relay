@@ -44,6 +44,8 @@ import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import com.opencall.relay.BuildConfig
+import com.opencall.relay.LogSanitizer
+import com.opencall.relay.NonFatal
 import com.opencall.relay.link.LinkPolicy
 import com.opencall.relay.link.LinkStreams
 import com.opencall.relay.link.TcpLinkStreams
@@ -7955,6 +7957,7 @@ class OfflineMediaTransport(
                 // PHASE 8 STEP 2: fault isolation — this srcId's tile goes
                 // degraded; nothing else about the call is touched (not
                 // groupCall.participants, not any other peer's state).
+                NonFatal.report("decoder_configure_failed", e)
                 markGroupPeerDegraded(srcId, "configure_failed")
                 scheduleGroupDecoderRetry(srcId, csd, attempt)
             }
@@ -9098,7 +9101,7 @@ class OfflineMediaTransport(
     }
 
     private fun logW(msg: String) {
-        Log.w("OFFTRACE", msg)
+        Log.w("OFFTRACE", if (BuildConfig.DEBUG) msg else LogSanitizer.redact(msg))
     }
 
     // LOGGING cleanup (welcome, not required): these dedupe-drop/chat-recv
@@ -9118,11 +9121,12 @@ class OfflineMediaTransport(
     }
 
     private fun logE(msg: String) {
-        Log.e("OFFTRACE", msg)
+        Log.e("OFFTRACE", if (BuildConfig.DEBUG) msg else LogSanitizer.redact(msg))
     }
 
     private fun reportError(msg: String) {
         logE(msg)
+        NonFatal.report(if (msg.contains("capture session") || msg.contains("camera")) "camera_session_failed" else "transport_error")
         mainHandler.post { onError(msg) }
     }
 }
