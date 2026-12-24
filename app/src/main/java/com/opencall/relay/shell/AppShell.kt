@@ -109,12 +109,18 @@ object AppShell {
                 addView(TextView(activity).apply {
                     text = label; textSize = 10f; gravity = Gravity.CENTER; setTextColor(fg)
                     maxLines = 1
+                    tag = "tab-label-${tab.name}"
                 })
                 setOnClickListener { onTabSelected(tab) }
             }
             bar.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         return bar
+    }
+
+    /** A28: "Offline (3)" — the unread chat count on the Offline tab; 0 restores the plain label. */
+    fun setOfflineBadge(bar: LinearLayout, unread: Int) {
+        (bar.findViewWithTag<TextView>("tab-label-${AppTab.OFFLINE.name}"))?.text = if (unread > 0) "Offline ($unread)" else "Offline"
     }
 
     /** A 1dp hairline in `border_subtle`, matching the divider already used

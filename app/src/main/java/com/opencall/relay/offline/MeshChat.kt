@@ -55,6 +55,7 @@ class MeshChatRepository(private val file: File?, private val nowMs: () -> Long 
     sealed class Event {
         data class Incoming(val record: Record) : Event()
         data class DeliveryChanged(val record: Record) : Event()
+        data class ThreadRead(val thread: Long) : Event()
     }
 
     private val lock = Any()
@@ -149,7 +150,9 @@ class MeshChatRepository(private val file: File?, private val nowMs: () -> Long 
             var changed = false
             for (r in byId.values.toList()) if (r.thread == thread && !r.outgoing && !r.read) { byId[r.msgId] = r.copy(read = true); changed = true }
             if (changed) save()
+            if (!changed) return
         }
+        listeners.forEach { it(Event.ThreadRead(thread)) }
     }
 
     private fun trim() { while (byId.size > MAX) byId.remove(byId.keys.first()) }
@@ -196,5 +199,7 @@ class MeshChatRepository(private val file: File?, private val nowMs: () -> Long 
             }
         /** True while a chat panel is on screen — the notifier stays quiet then. */
         @Volatile var uiVisible = false
+        /** A28: the thread whose panel is open RIGHT NOW (null = no panel, or the Activity is not resumed). */
+        @Volatile var openThread: Long? = null
     }
 }

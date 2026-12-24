@@ -114,6 +114,8 @@ class OfflineCallActivity : AppCompatActivity() {
         // — see this Activity's class doc for why that row jumps back in
         // here instead of this Settings tab's content moving out.
         const val EXTRA_OPEN_SETTINGS_TAB = "open_settings_tab"
+        /** A28: a chat notification's tap — open this thread's panel (BROADCAST_ID = the group thread). */
+        const val EXTRA_OPEN_CHAT_THREAD = "open_chat_thread"
         private const val PERM_REQUEST = 5001
         // Step 7: separate request code — a denial/grant here must not be
         // confused with (or trigger) PERM_REQUEST's own proceedToDiscovery.
@@ -1009,6 +1011,7 @@ class OfflineCallActivity : AppCompatActivity() {
     // Which thread's overlay is currently open — that thread's unread count
     // never increments while it's the one on screen.
     private var openThreadKey: Long? = null
+        set(v) { field = v; MeshChatRepository.openThread = if (activityResumed) v else null }
 
     // PHASE 3: callScreen is now shared between a real 1:1 call and the group-chat-only
     // screen (no camera/mic involved, no placeCall) — this flag distinguishes them for
@@ -3080,6 +3083,8 @@ class OfflineCallActivity : AppCompatActivity() {
                 })
             }
         }
+        globalTabBarRef = globalTabBar
+        MeshChatRepository.get(this).removeListener(chatBadgeListener); MeshChatRepository.get(this).addListener(chatBadgeListener)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -4100,7 +4105,8 @@ class OfflineCallActivity : AppCompatActivity() {
                 setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
             })
         }
-        val unread = preview?.unread ?: 0
+        // A28: the badge reads the persisted repository (survives restarts), not an Activity-only counter
+        val unread = maxOf(preview?.unread ?: 0, MeshChatRepository.get(this).unread(threadKey))
         if (unread > 0) {
             row.addView(TextView(this).apply {
                 text = unread.toString()
@@ -6073,11 +6079,39 @@ class OfflineCallActivity : AppCompatActivity() {
      *  labeled so they're not mistaken for the current 1:1 call partner's message. */
     private fun onTransportChatMessage(fromNodeId: Long, fromName: String, text: String, isGroup: Boolean) {
         android.util.Log.d("OFFTRACE", "CHAT: shown from=${MeshFrame.hex(fromNodeId)} group=$isGroup")
-        if (activityResumed) MeshChatRepository.get(this).markThreadRead(if (isGroup) MeshFrame.BROADCAST_ID else fromNodeId)
-        val label = if (isGroup) "[Group] $fromName" else fromName
-        appendChatMessage("$label: $text", fromMe = false)
         val threadKey = if (isGroup) MeshFrame.BROADCAST_ID else fromNodeId
+        // A28: read only if THIS thread's panel is open and on screen; otherwise it stays unread (badge + notification).
+        if (activityResumed && openThreadKey == threadKey) MeshChatRepository.get(this).markThreadRead(threadKey)
+        val label = if (isGroup) "[Group] $fromName" else fromName
+        // the panel shows ONE thread: a message for another thread lives in the repository and reaches the panel when it is opened
+        if (openThreadKey == null || openThreadKey == threadKey) appendChatMessage("$label: $text", fromMe = false)
         recordThreadPreview(threadKey, text, fromMe = false)
+    }
+
+    private var globalTabBarRef: LinearLayout? = null
+    private val chatBadgeListener: (MeshChatRepository.Event) -> Unit = { runOnUiThread { updateChatBadge() } }
+
+    /** A28: unread badge on the Offline tab (where Messages lives) — recomputed from the repository on every chat event. */
+    private fun updateChatBadge() {
+        globalTabBarRef?.let { com.opencall.relay.shell.AppShell.setOfflineBadge(it, MeshChatRepository.get(this).unreadTotal()) }
+    }
+
+    /** A28: the panel is a view of the repository — full stored history on open, positioned at the first unread message. */
+    private fun loadChatHistory(threadKey: Long) {
+        val repo = MeshChatRepository.get(this)
+        val msgs = repo.messages(threadKey)
+        val firstUnread = msgs.indexOfFirst { !it.outgoing && !it.read }
+        msgs.forEach { m ->
+            val text = if (m.outgoing) m.text else (if (threadKey == MeshFrame.BROADCAST_ID) "[Group] ${m.fromName}: ${m.text}" else "${m.fromName}: ${m.text}")
+            chatMessages.add(ChatEntry(text, m.outgoing, msgId = if (m.outgoing) m.msgId else null))
+        }
+        chatAdapter.notifyDataSetChanged()
+        if (::messagesChatAdapter.isInitialized) {
+            messagesChatAdapter.notifyDataSetChanged()
+            val target = if (firstUnread >= 0) firstUnread else msgs.size - 1
+            if (target >= 0) messagesChatListView.post { messagesChatListView.setSelection(target) }
+        }
+        android.util.Log.d("OFFTRACE", "CHAT: ui panel=open unread=${(msgs.count { !it.outgoing && !it.read })} history=${msgs.size} notified=false")
     }
 
     /** Called on return-to-roster/leave-group — chat is in-memory for the
@@ -6117,7 +6151,9 @@ class OfflineCallActivity : AppCompatActivity() {
                 connectedPeerId = MeshFrame.BROADCAST_ID
             }
             openThreadKey = threadKey
+            loadChatHistory(threadKey)
         }
+        MeshChatRepository.get(this).markThreadRead(threadKey)
         messagesThreadNameText.text = name
         threadPreviews[threadKey]?.unread = 0
         // Step 8: sendAttachment (every kind, including voice) is
@@ -8840,6 +8876,16 @@ class OfflineCallActivity : AppCompatActivity() {
         // screen is off" too — same onResume/onPause gate as the compass above.
         activityResumed = true
         MeshChatRepository.uiVisible = true
+        MeshChatRepository.openThread = openThreadKey
+        if (intent?.hasExtra(EXTRA_OPEN_CHAT_THREAD) == true) {
+            val key = intent.getLongExtra(EXTRA_OPEN_CHAT_THREAD, MeshFrame.BROADCAST_ID)
+            intent.removeExtra(EXTRA_OPEN_CHAT_THREAD)
+            try {
+                if (key == MeshFrame.BROADCAST_ID) openMessageThread(key, "Group chat", member = null)
+                else roster.firstOrNull { it.nodeId == key }?.let { openMessageThread(key, it.name, it) }
+            } catch (_: Exception) { }
+        }
+        updateChatBadge()
         updateRadarSweeping()
         // A15: tap on the "Offline mesh paused" notification (service hit the
         // Android 15 dataSync timeout) — we're foreground now, so restart it.
@@ -8865,11 +8911,13 @@ class OfflineCallActivity : AppCompatActivity() {
         stopPartyRowRefreshLoop()
         activityResumed = false
         MeshChatRepository.uiVisible = false
+        MeshChatRepository.openThread = null
         updateRadarSweeping()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        MeshChatRepository.get(this).removeListener(chatBadgeListener)
         // FIX 4 (idle-session): onDestroy() fires both when the user genuinely finishes
         // this screen (back press -> finish(), isFinishing == true) AND when the system
         // destroys just this Activity object to reclaim memory from a backgrounded/
