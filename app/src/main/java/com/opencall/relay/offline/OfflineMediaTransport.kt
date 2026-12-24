@@ -43,6 +43,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import com.opencall.relay.BuildConfig
 import com.opencall.relay.link.LinkPolicy
 import com.opencall.relay.link.LinkStreams
 import com.opencall.relay.link.TcpLinkStreams
@@ -4004,7 +4005,18 @@ class OfflineMediaTransport(
     /** Tears down just the current call's media pipeline and resets call state.
      *  Safe to call when no call is active (no-op then). [notifyEnded] is false only
      *  for the BUSY path, which fires [onCallBusy] instead of [onCallEnded]. */
+    /** A29a: every call starts at the top level — nothing from the previous call's ladder (AUDIO_ONLY, 360p, suspended sending) carries over. */
+    private fun resetLadderForNewCall() {
+        adaptiveLadder.force(AdaptiveLadder.Level.P720_30, 0L)
+        adaptiveTier = null
+        videoSendSuspended = false
+        ladderGiveUp = null
+        currentLadderTier = null
+        WIDTH = WIDTH_DEFAULT; HEIGHT = HEIGHT_DEFAULT; FPS = FPS_DEFAULT; BITRATE = BITRATE_DEFAULT
+    }
+
     private fun endLocalCallState(reason: String, notifyEnded: Boolean = true) {
+        resetLadderForNewCall()
         synchronized(callLock) {
             if (activeCallPeerId == null && resolvedMode == null) return
             activeCallPeerId = null
@@ -6348,6 +6360,7 @@ class OfflineMediaTransport(
         // FIX 1: marks this call's media loops as allowed to run — checked alongside
         // `running` by every one of them, and flipped false FIRST (before any
         // AudioRecord/encoder/decoder/camera teardown) in endLocalCallState.
+        resetLadderForNewCall()
         callActive.set(true)
         log("MEDIA: mode resolved -> $mode — starting matching sender halves")
         logCapabilityLine()
@@ -6385,6 +6398,7 @@ class OfflineMediaTransport(
         audioSendersStartedForCallId = callId
         logCapabilityLine()
         // FIX 1: see the matching comment in startSendersForMode.
+        resetLadderForNewCall()
         callActive.set(true)
         // PHASE 3D: no more 1:1-shaped opusDecodeQueue/MediaOpusDecode thread here —
         // group audio decode is per-sender and driven inline off dispatchLocal (see
@@ -6506,6 +6520,7 @@ class OfflineMediaTransport(
      *  exactly restoring a 1:1 call's untouched default). */
     private fun applyResolutionLadder(participantCount: Int) {
         lastLadderParticipantCount = participantCount
+        if (!BuildConfig.ADAPTIVE_LADDER) return                           // A29a: fixed 1280x720@30, never restart for ladder reasons
         val base = thermalForcedTier ?: ladderTierFor(participantCount)
         val adaptive = adaptiveTier
         // A24: the measured level can only LOWER quality below the participant/thermal tier.
@@ -6522,6 +6537,7 @@ class OfflineMediaTransport(
 
     /** A24: ~1 Hz. Feeds the adaptive ladder with this device's worst link (RTT, oldest queued video frame) and its media crypto cost. */
     private fun evaluateAdaptiveLadder() {
+        if (!BuildConfig.ADAPTIVE_LADDER) return                           // A29a
         val now = System.currentTimeMillis()
         if (now - lastAdaptiveEvalMs < 1_000L) return
         lastAdaptiveEvalMs = now
@@ -6654,7 +6670,7 @@ class OfflineMediaTransport(
             if (!running.get()) return
             try {
                 val now = System.currentTimeMillis()
-                if (callActive.get() && encoder != null && encoderRunning && !videoSendSuspended && !reconfiguring.get() &&
+                if (BuildConfig.ADAPTIVE_LADDER && callActive.get() && encoder != null && encoderRunning && !videoSendSuspended && !reconfiguring.get() &&
                     now - lastVideoFrameSentAtMs > VIDEO_WATCHDOG_MS) {
                     logE("OFFTRACE: WATCHDOG: no video frame sent for ${now - lastVideoFrameSentAtMs}ms — restarting capture")
                     lastVideoFrameSentAtMs = now

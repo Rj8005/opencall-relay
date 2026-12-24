@@ -31,6 +31,8 @@ android {
     if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
     def fbValue = { String k -> '"' + (localProps.getProperty(k) ?: '').replace('"', '') + '"' }
     defaultConfig {
+        // A29a: measured video-quality ladder (resolution/fps/bitrate steps that restart the camera+encoder). Off: fixed 1280x720@30.
+        buildConfigField "boolean", "ADAPTIVE_LADDER", "false"
         buildConfigField "String", "FIREBASE_API_KEY", fbValue('firebase.apiKey')
         buildConfigField "String", "FIREBASE_APP_ID", fbValue('firebase.appId')
         buildConfigField "String", "FIREBASE_PROJECT_ID", fbValue('firebase.projectId')
