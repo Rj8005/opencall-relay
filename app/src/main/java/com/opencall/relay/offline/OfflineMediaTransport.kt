@@ -1108,6 +1108,7 @@ class OfflineMediaTransport(
         private const val AUDIO_ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val AUDIO_CHUNK_BYTES = 640 // 20ms @ 16kHz mono 16-bit
         private const val MAX_CAMERA_IN_USE_RETRIES = 3
+        private const val VIDEO_WATCHDOG_MS = 3_000L
         private const val CAMERA_IN_USE_RETRY_DELAY_MS = 700L
         private const val SOCKET_READ_TIMEOUT_MS = 5000
 
@@ -3867,6 +3868,7 @@ class OfflineMediaTransport(
         chatThread = ht
         chatHandler = Handler(ht.looper)
         mediaRx.open()
+        chatHandler?.postDelayed(videoWatchdog, 1_000L)
         // PHASE 5BC: warm start — the mesh session becoming active is what starts
         // GPS now, not an SOS press (see OfflineLocationProvider's class doc for
         // why the old cold-start-on-SOS design always reported "no GPS fix").
@@ -6528,12 +6530,24 @@ class OfflineMediaTransport(
         val before = adaptiveLadder.level
         val level = adaptiveLadder.update(AdaptiveLadder.Sample(rtt, age, cryptoAvgMsEwma.get()), now)
         if (level == before) return
+        val prevAdaptiveTier = adaptiveTier
         adaptiveTier = when (level) { AdaptiveLadder.Level.P720_30 -> null; AdaptiveLadder.Level.P540_24 -> LADDER_540
             AdaptiveLadder.Level.P360_15, AdaptiveLadder.Level.AUDIO_ONLY -> LADDER_360 }
         val suspend = !level.videoOn
         Log.d("OFFTRACE", "SCALE: adaptive ladder $before -> $level rtt=${rtt}ms queueAge=${age}ms crypto=${"%.2f".format(cryptoAvgMsEwma.get())}ms")
         if (videoSendSuspended && !suspend) requestKeyFrame()                // resuming: the receivers need a fresh IDR
         videoSendSuspended = suspend
+        // A29: if the camera cannot be restarted at the new level, return to the level that worked (and keep sending)
+        ladderGiveUp = {
+            adaptiveLadder.force(before, System.currentTimeMillis())
+            adaptiveTier = prevAdaptiveTier
+            videoSendSuspended = !before.videoOn
+            val base = thermalForcedTier ?: ladderTierFor(lastLadderParticipantCount)
+            val ad = adaptiveTier
+            val t = if (ad != null && ad.width * ad.height * ad.fps < base.width * base.height * base.fps) ad else base
+            currentLadderTier = t; WIDTH = t.width; HEIGHT = t.height; FPS = t.fps; BITRATE = t.bitrate
+            Log.d("OFFTRACE", "SCALE: ladder fell back to $before")
+        }
         applyResolutionLadder(lastLadderParticipantCount)
     }
 
@@ -6554,16 +6568,99 @@ class OfflineMediaTransport(
      *  triggers every remote peer's own rebuild — see dispatchLocal's
      *  TYPE_CONFIG branch. */
     private fun reconfigureEncoderForLadderChange() {
-        Thread({
+        val giveUp = ladderGiveUp
+        ladderGiveUp = null
+        restartCapture("ladder", giveUp)
+    }
+
+    // ── A29: camera/encoder restarts that cannot leave the camera dead ────────────────────
+    private val reconfiguring = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var captureFailed = false
+    @Volatile private var cameraClosedLatch: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var ladderGiveUp: (() -> Unit)? = null
+    @Volatile private var lastVideoFrameSentAtMs = 0L
+
+    /** Closes the camera and WAITS for CameraDevice.onClosed (the old code reopened immediately; the new openCamera/createCaptureSession
+     *  then raced the still-closing device and failed with "capture session config failed"). */
+    private fun releaseCameraAwait(timeoutMs: Long = 1_500L) {
+        val dev = cameraDevice
+        val latch = java.util.concurrent.CountDownLatch(1)
+        cameraClosedLatch = if (dev != null) latch else null
+        releaseCamera()
+        if (dev != null) {
+            val closed = try { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { false }
+            if (!closed) logW("OFFTRACE: SCALE: camera close not confirmed within ${timeoutMs}ms — continuing")
+        }
+        cameraClosedLatch = null
+        try { Thread.sleep(80) } catch (_: InterruptedException) { }               // let the HAL settle after onClosed
+    }
+
+    /** True once the capture session is configured and repeating ([cameraOn]); false on failure or timeout. */
+    private fun awaitCameraOn(timeoutMs: Long): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end && running.get()) {
+            if (cameraOn) return true
+            if (captureFailed) return false
+            try { Thread.sleep(50) } catch (_: InterruptedException) { return false }
+        }
+        return cameraOn
+    }
+
+    /** One restart attempt cycle: up to 3 tries (await close -> encoder -> camera -> wait for the session). */
+    private fun tryRestartCapture(reason: String): Boolean {
+        for (attempt in 1..3) {
+            if (!running.get() || !callActive.get()) return false
+            captureFailed = false
             try {
-                releaseCamera()
+                releaseCameraAwait()
                 releaseEncoder()
                 startEncoderThenCamera()
-                requestKeyFrame()
-            } catch (e: Exception) {
-                if (running.get()) logE("OFFTRACE: SCALE: ladder reconfigure failed: ${e.message}")
+            } catch (e: Exception) { logW("OFFTRACE: SCALE: restart ($reason) attempt $attempt threw ${e.javaClass.name}: ${e.message}") }
+            if (awaitCameraOn(4_000L)) {
+                log("MEDIA: capture restart ok ($reason) on attempt $attempt")
+                return true
             }
-        }, "MediaLadderReconfig").guarded().start()
+            logW("OFFTRACE: SCALE: capture restart ($reason) attempt $attempt/3 failed (sessionFailed=$captureFailed)")
+            try { Thread.sleep(300L * attempt) } catch (_: InterruptedException) { return false }
+        }
+        return false
+    }
+
+    /** Restarts capture off the calling thread. If all 3 attempts fail and [onGiveUp] is given (ladder step), the previous ladder
+     *  level is restored and capture is restarted once more, so video keeps flowing instead of staying dead. */
+    private fun restartCapture(reason: String, onGiveUp: (() -> Unit)?) {
+        if (!reconfiguring.compareAndSet(false, true)) { log("MEDIA: capture restart ($reason) skipped — one already running"); return }
+        Thread({
+            try {
+                var ok = tryRestartCapture(reason)
+                if (!ok && running.get() && callActive.get() && onGiveUp != null) {
+                    logE("OFFTRACE: SCALE: capture restart ($reason) failed 3x — falling back to the previous ladder level")
+                    onGiveUp()
+                    ok = tryRestartCapture("$reason-fallback")
+                }
+                if (ok) { requestKeyFrame(); lastVideoFrameSentAtMs = System.currentTimeMillis() }
+                else if (running.get()) logE("OFFTRACE: SCALE: capture restart ($reason) FAILED — video is down until the next watchdog tick")
+            } catch (e: Exception) {
+                if (running.get()) logE("OFFTRACE: SCALE: capture restart ($reason) failed: ${e.javaClass.name}: ${e.message}")
+            } finally { reconfiguring.set(false) }
+        }, "MediaCaptureRestart").guarded().start()
+    }
+
+    /** A29 watchdog (1 Hz on the chat thread): video on but no frame sent for 3 s -> restart capture. */
+    private val videoWatchdog = object : Runnable {
+        override fun run() {
+            if (!running.get()) return
+            try {
+                val now = System.currentTimeMillis()
+                if (callActive.get() && encoder != null && encoderRunning && !videoSendSuspended && !reconfiguring.get() &&
+                    now - lastVideoFrameSentAtMs > VIDEO_WATCHDOG_MS) {
+                    logE("OFFTRACE: WATCHDOG: no video frame sent for ${now - lastVideoFrameSentAtMs}ms — restarting capture")
+                    lastVideoFrameSentAtMs = now
+                    restartCapture("watchdog", null)
+                }
+            } catch (_: Exception) { }
+            chatHandler?.postDelayed(this, 1_000L)
+        }
     }
 
     private fun startEncoderThenCamera() {
@@ -6581,6 +6678,7 @@ class OfflineMediaTransport(
             enc.start()
             encoder = enc
             encoderRunning = true
+            lastVideoFrameSentAtMs = System.currentTimeMillis()
             log("MEDIA: encoder started")
             val drainThread = Thread({ drainEncoderLoop() }, "MediaEncoderDrain").guarded()
             encoderDrainThread = drainThread
@@ -6758,6 +6856,7 @@ class OfflineMediaTransport(
                             lastCsdOut = combined
                             log("MEDIA: sent codec config ${combined.size} bytes")
                         }
+                        lastVideoFrameSentAtMs = System.currentTimeMillis()
                         if (!videoSendSuspended) writeFrame(videoDst(), TYPE_FRAME, bytes)   // A24: AUDIO_ONLY level
                         frameCount++
                         if (frameCount % 30 == 0) {
@@ -7174,6 +7273,9 @@ class OfflineMediaTransport(
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close(); cameraDevice = null
                 }
+                override fun onClosed(camera: CameraDevice) {
+                    cameraClosedLatch?.countDown()   // A29: releaseCameraAwait waits for this
+                }
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close(); cameraDevice = null
                     logE("MEDIA: camera onError id=$id code=$error")
@@ -7203,7 +7305,8 @@ class OfflineMediaTransport(
                             if (running.get()) reportError("camera open: ${e.message}")
                         }
                     } else {
-                        if (running.get()) reportError("camera open failed (id=$id code=$error)")
+                        if (reconfiguring.get()) { captureFailed = true; logE("OFFTRACE: SCALE: camera open failed during restart (id=$id code=$error)") }
+                        else if (running.get()) reportError("camera open failed (id=$id code=$error)")
                     }
                 }
             }, handler)
@@ -7270,7 +7373,8 @@ class OfflineMediaTransport(
                             startCaptureSession(camera, encoderSurface, allowLowLayer = false)
                             return
                         }
-                        reportError("capture session config failed")
+                        if (reconfiguring.get()) { captureFailed = true; logE("OFFTRACE: SCALE: capture session config failed during restart (${encoderSurface.isValid}) — will retry") }
+                        else reportError("capture session config failed")
                     }
                 },
                 cameraHandler

@@ -4,7 +4,7 @@ package com.opencall.relay.offline
  * A24: the pure decisions for scaling group video to ~8 devices (no Android types, unit-tested).
  */
 
-/** Step 720p30 -> 540p24 -> 360p15 -> audio only on bad measurements; back up slowly, one step at a time. */
+/** Step 720p30 -> 540p24 -> 360p15 -> audio only on SUSTAINED bad measurements; back up slowly, one step at a time. */
 class AdaptiveLadder(private val config: Config = Config(), level: Level = Level.P720_30) {
     enum class Level(val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
         P720_30(1280, 720, 30, 2_000_000),
@@ -14,48 +14,51 @@ class AdaptiveLadder(private val config: Config = Config(), level: Level = Level
         val videoOn: Boolean get() = this != AUDIO_ONLY
     }
 
+    /** A29: every "down" trigger must PERSIST; no single sample (a 2 ms crypto reading on a 59 ms link) ever steps anything down. */
     data class Config(
-        /** Step down when RTT exceeds this. */
-        val rttDownMs: Long = 250,
-        /** ...or the oldest queued video frame has waited this long (send queue age). */
-        val queueAgeDownMs: Long = 400,
-        /** ...or the average per-frame media crypto cost exceeds this (CPU budget). */
-        val cryptoDownMs: Double = 2.0,
-        /** Conditions count as good for stepping UP only below these. */
-        val rttUpMs: Long = 150, val queueAgeUpMs: Long = 150, val cryptoUpMs: Double = 1.0,
-        /** Consecutive bad samples (1 per second) before stepping down, and the minimum gap between two steps down. */
-        val badSamplesToStepDown: Int = 2, val minStepDownGapMs: Long = 3_000,
-        /** Continuous good time before stepping up one level (slow, to avoid oscillation). */
-        val goodHoldToStepUpMs: Long = 30_000
+        /** RTT above this for [rttDownSamples] consecutive 1 s samples (= 5 s). */
+        val rttDownMs: Long = 250, val rttDownSamples: Int = 5,
+        /** Oldest queued video frame older than this for [queueDownSamples] consecutive samples. */
+        val queueAgeDownMs: Long = 300, val queueDownSamples: Int = 2,
+        /** Smoothed per-frame media crypto cost above this for [cryptoDownSamples] samples: the frame-processing budget is exhausted. */
+        val cryptoDownMs: Double = 4.0, val cryptoDownSamples: Int = 10,
+        /** "Stable" = all of these, continuously, for [stableUpMs] before one step up. */
+        val rttUpMs: Long = 150, val queueAgeUpMs: Long = 150, val cryptoUpMs: Double = 3.0, val stableUpMs: Long = 20_000,
+        /** Minimum time between any two steps. */
+        val minStepGapMs: Long = 10_000
     )
 
     data class Sample(val rttMs: Long?, val queueAgeMs: Long, val cryptoAvgMs: Double)
 
     var level: Level = level; private set
-    private var badRun = 0
-    private var goodSinceMs = -1L
+    private var rttRun = 0
+    private var queueRun = 0
+    private var cryptoRun = 0
+    private var stableSinceMs = -1L
     private var lastChangeMs = Long.MIN_VALUE / 2
 
-    private fun isBad(s: Sample) = (s.rttMs ?: 0L) > config.rttDownMs || s.queueAgeMs > config.queueAgeDownMs || s.cryptoAvgMs > config.cryptoDownMs
-    private fun isGood(s: Sample) = (s.rttMs ?: 0L) < config.rttUpMs && s.queueAgeMs < config.queueAgeUpMs && s.cryptoAvgMs < config.cryptoUpMs
+    /** Used when a level could not actually be applied (camera would not restart): back to the level that worked, and stay a while. */
+    fun force(to: Level, nowMs: Long) { level = to; lastChangeMs = nowMs; rttRun = 0; queueRun = 0; cryptoRun = 0; stableSinceMs = -1L }
 
     /** Feed one measurement (about once a second); returns the (possibly new) level. */
     fun update(s: Sample, nowMs: Long): Level {
-        if (isBad(s)) {
-            goodSinceMs = -1L
-            badRun++
-            if (badRun >= config.badSamplesToStepDown && nowMs - lastChangeMs >= config.minStepDownGapMs && level != Level.AUDIO_ONLY) {
-                level = Level.values()[level.ordinal + 1]; lastChangeMs = nowMs; badRun = 0
+        rttRun = if ((s.rttMs ?: 0L) > config.rttDownMs) rttRun + 1 else 0
+        queueRun = if (s.queueAgeMs > config.queueAgeDownMs) queueRun + 1 else 0
+        cryptoRun = if (s.cryptoAvgMs > config.cryptoDownMs) cryptoRun + 1 else 0
+        val sustainedBad = rttRun >= config.rttDownSamples || queueRun >= config.queueDownSamples || cryptoRun >= config.cryptoDownSamples
+        val stable = (s.rttMs ?: 0L) < config.rttUpMs && s.queueAgeMs < config.queueAgeUpMs && s.cryptoAvgMs < config.cryptoUpMs
+        val gapOk = nowMs - lastChangeMs >= config.minStepGapMs
+        if (sustainedBad) {
+            stableSinceMs = -1L
+            if (gapOk && level != Level.AUDIO_ONLY) {
+                level = Level.values()[level.ordinal + 1]; lastChangeMs = nowMs; rttRun = 0; queueRun = 0; cryptoRun = 0
             }
-        } else {
-            badRun = 0
-            if (isGood(s)) {
-                if (goodSinceMs < 0) goodSinceMs = nowMs
-                if (nowMs - goodSinceMs >= config.goodHoldToStepUpMs && level != Level.P720_30) {
-                    level = Level.values()[level.ordinal - 1]; lastChangeMs = nowMs; goodSinceMs = nowMs
-                }
-            } else goodSinceMs = -1L                            // in between: hold, and restart the good-time clock
-        }
+        } else if (stable) {
+            if (stableSinceMs < 0) stableSinceMs = nowMs
+            if (nowMs - stableSinceMs >= config.stableUpMs && gapOk && level != Level.P720_30) {
+                level = Level.values()[level.ordinal - 1]; lastChangeMs = nowMs; stableSinceMs = nowMs
+            }
+        } else stableSinceMs = -1L                       // in between: hold, and restart the stable clock
         return level
     }
 }
