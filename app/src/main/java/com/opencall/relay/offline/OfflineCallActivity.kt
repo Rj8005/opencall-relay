@@ -6059,6 +6059,7 @@ class OfflineCallActivity : AppCompatActivity() {
     /** PHASE 3: routes an incoming chat frame to the overlay — [isGroup] messages are
      *  labeled so they're not mistaken for the current 1:1 call partner's message. */
     private fun onTransportChatMessage(fromNodeId: Long, fromName: String, text: String, isGroup: Boolean) {
+        android.util.Log.d("OFFTRACE", "CHAT: shown from=${MeshFrame.hex(fromNodeId)} group=$isGroup")
         val label = if (isGroup) "[Group] $fromName" else fromName
         appendChatMessage("$label: $text", fromMe = false)
         val threadKey = if (isGroup) MeshFrame.BROADCAST_ID else fromNodeId

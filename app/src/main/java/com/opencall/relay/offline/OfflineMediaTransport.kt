@@ -5159,7 +5159,14 @@ class OfflineMediaTransport(
      *  GO, BROADCAST also fans out to everyone else); anything else is forwarded —
      *  pure demux, no codec/media work, so the GO never decodes a call it isn't
      *  party to. */
+    private val meshStats = MeshStats()
+
+    /** A19: counts one dropped frame and emits the 10 s summary line when due (called from read threads; cheap). */
+    private fun statDrop(type: Byte, reason: String) { meshStats.drop(type, reason) }
+
     private fun routeFrame(header: MeshFrame.Header, payload: ByteArray, fromLink: PeerLink) {
+        meshStats.rx(header.type)
+        meshStats.summaryIfDue()?.let { Log.d("OFFTRACE", it) }
         // OCP PHASE 0.2: piggybacks on read-thread traffic already happening
         // every frame (same pattern as maybeEvaluateTileBudget) — internally
         // throttled to 1/sec per peer, see maybeLogPeerLatency.
@@ -5179,8 +5186,8 @@ class OfflineMediaTransport(
         var signedTsSec: Long? = null
         val innerPayload = when (val result = meshSigner.verifyIncoming(header, payload, fromLink)) {
             is MeshSigner.VerifyResult.Accepted -> { signedTsSec = result.timestampSec; result.innerPayload }
-            MeshSigner.VerifyResult.Reject -> return
-            MeshSigner.VerifyResult.Queued -> return
+            MeshSigner.VerifyResult.Reject -> { statDrop(header.type, "sig-reject"); return }
+            MeshSigner.VerifyResult.Queued -> { statDrop(header.type, "sig-queued"); return }
         }
 
         // OCP PHASE 3.4: age-based drop — BOTH at this device as a receiver
@@ -5196,6 +5203,7 @@ class OfflineMediaTransport(
         // byte-for-byte unchanged from before this phase.
         val resolved = resolveFrameAge(header, innerPayload) ?: run {
             staleAgedFrameDropCount++
+            statDrop(header.type, "aged")
             if (staleAgedFrameDropCount % DROP_LOG_INTERVAL == 0) {
                 logW("OFFTRACE: MESH: dropped aged frame src=${MeshFrame.hex(header.srcId)} type=${header.type} count=$staleAgedFrameDropCount")
             }
@@ -5205,7 +5213,7 @@ class OfflineMediaTransport(
         val rPayload = resolved.payload
         // B4: [rPayload] stays the on-wire bytes (forwarding is byte-for-byte, a relay needs no key); every LOCAL consumer
         // below — dedupe, SUBSCRIBE, dispatch — works on [plain]. A frame we cannot decrypt is dropped.
-        val plain = decryptIncoming(rHeader, rPayload) ?: return
+        val plain = decryptIncoming(rHeader, rPayload) ?: run { statDrop(rHeader.type, "decrypt-fail"); return }
 
         // PHASE 5A/5BC dedupe hook — meshSosManager.isSosFindType is the single
         // source of truth for this scope: TYPE_SOS (20) / TYPE_FIND_REQ (21) /
@@ -5216,6 +5224,7 @@ class OfflineMediaTransport(
         if (meshSosManager.isSosFindType(rHeader.type) &&
             meshSosManager.checkAndRecordDuplicate(rHeader.srcId, rHeader.type, plain)
         ) {
+            statDrop(rHeader.type, "dup-sos")
             val seq = MeshLocation.decode(plain)?.msgSeq
             logPerSrcThrottled(rHeader.srcId) { "MESH: dropped duplicate type=${rHeader.type} from=${MeshFrame.hex(rHeader.srcId)} seq=$seq" }
             return
@@ -5224,6 +5233,7 @@ class OfflineMediaTransport(
         // msgId, not (srcId,type,seq) — see MeshCarrier's class doc for why this
         // must not share meshSosManager's cache/scope.
         if (carrier.isCarrierType(rHeader.type) && carrier.checkAndRecordDuplicate(plain)) {
+            statDrop(rHeader.type, "dup-carried")
             logPerSrcThrottled(rHeader.srcId) { "MESH: dropped duplicate carried msgId from=${MeshFrame.hex(rHeader.srcId)}" }
             return
         }
@@ -5638,10 +5648,12 @@ class OfflineMediaTransport(
         // A1.9: one user-visible message = one delivery, whether it arrives live, carried, or both.
         MessageDedupe.keyFor(header.type, header.srcId, payload, signedTsSec)?.let { key ->
             if (messageDedupe.isDuplicate(key)) {
+                statDrop(header.type, "dup-message")
                 logPerSrcThrottled(header.srcId) { "MESH: dropped duplicate message type=${header.type} from=${MeshFrame.hex(header.srcId)}" }
                 return
             }
         }
+        meshStats.handed(header.type)
         when (header.type) {
             TYPE_CONFIG -> {
                 val gc = groupCall
@@ -5972,6 +5984,8 @@ class OfflineMediaTransport(
         val isGroup = header.dstId == MeshFrame.BROADCAST_ID
         val fromName = nameFor(header.srcId)
         val text = String(payload, Charsets.UTF_8)
+        // A19: the throttled line below is 1/s per sender — this unthrottled one is the real per-frame record.
+        Log.d("OFFTRACE", "CHAT: handed len=${payload.size} from=${MeshFrame.hex(header.srcId)} group=$isGroup")
         logPerSrcThrottled(header.srcId) { "MEDIA: chat recv len=${payload.size} from=${MeshFrame.hex(header.srcId)} group=$isGroup" }
         mainHandler.post { onChatMessage?.invoke(header.srcId, fromName, text, isGroup) }
     }
@@ -7134,7 +7148,7 @@ class OfflineMediaTransport(
             decoder = dec
             log("MEDIA: decoder configured (csd ${csd.size} bytes)")
         } catch (e: Exception) {
-            if (running.get()) reportError("decoder configure: ${e.message}")
+            if (running.get()) reportError("decoder configure: ${e.javaClass.name}: ${e.message}")
         }
     }
 
@@ -7633,7 +7647,7 @@ class OfflineMediaTransport(
                 log("MEDIA: group tile decoder configured for ${MeshFrame.hex(srcId)} (csd ${csd.size} bytes)")
                 configured = true
             } catch (e: Exception) {
-                if (running.get()) logE("OFFTRACE: MEDIA: group decoder configure for ${MeshFrame.hex(srcId)}: ${e.message}")
+                if (running.get()) logE("OFFTRACE: MEDIA: group decoder configure FAILED for ${MeshFrame.hex(srcId)}: ${e.javaClass.name}: ${e.message}")
                 // PHASE 8 STEP 2: fault isolation — this srcId's tile goes
                 // degraded; nothing else about the call is touched (not
                 // groupCall.participants, not any other peer's state).
@@ -7961,7 +7975,7 @@ class OfflineMediaTransport(
             log("MEDIA: opus audio decoder configured")
             dec
         } catch (e: Exception) {
-            if (running.get()) reportError("opus audio decoder configure: ${e.message}")
+            if (running.get()) reportError("opus audio decoder configure: ${e.javaClass.name}: ${e.message}")
             null
         }
     }

@@ -1521,6 +1521,7 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
         val listener = object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 Log.d("OFFTRACE", "ELECT: createGroup onSuccess attempt=$connectAttemptCount path=$path")
+                requestGroupInfo()   // A19: logs the group's band/frequency
             }
             override fun onFailure(reason: Int) {
                 Log.e("OFFTRACE", "ELECT: createGroup onFailure reason=$reason attempt=$connectAttemptCount path=$path")
@@ -1879,10 +1880,19 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             }
             if (group != null) {
                 currentGroupSsid = group.networkName
-                Log.d("OFFTRACE", "MESH: group ssid=${group.networkName} clients=${group.clientList.size}")
+                Log.d("OFFTRACE", "MESH: group ssid=${group.networkName} clients=${group.clientList.size} ${bandInfo(group)}")
             }
             onResult?.invoke(group)
         }
+    }
+
+    /** A19: the operating frequency/band of a formed group (API 36+ exposes it; older releases only say "unknown"). */
+    private fun bandInfo(group: WifiP2pGroup): String {
+        if (Build.VERSION.SDK_INT < 36) return "freq=unknown band=unknown"
+        return try {
+            val f = group.frequency
+            "freq=${f}MHz band=${bandName(f)}"
+        } catch (t: Throwable) { "freq=unknown band=unknown" }
     }
 
     /** The most recently observed group SSID (see [requestGroupInfo]), null until
@@ -1899,6 +1909,8 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
      *  that existed before this file. The raw [state] field itself, and
      *  every internal P2pState-based branch in this class, is completely
      *  untouched — see [mapP2pState] for the total mapping. */
+    private fun bandName(mhz: Int) = when { mhz in 2400..2500 -> "2.4GHz"; mhz in 4900..5900 -> "5GHz"; mhz >= 5925 -> "6GHz"; else -> "unknown" }
+
     override fun currentState(): TransportState = mapP2pState(state)
 
     @SuppressLint("MissingPermission")

@@ -404,6 +404,9 @@ class MeshSosManager(
         if (active && header.srcId != localNodeId) {
             sendFrame(header.srcId, typeSosAck, ByteArray(0))
         }
+        // A19: one line per SOS surfaced to the UI — first (new episode) vs update (same episode re-seen).
+        Log.d("OFFTRACE", "SOS: alert shown sosId=${sosMsgIdBySender[header.srcId] ?: "none"} from=${MeshFrame.hex(header.srcId)} " +
+            "${if (active && previousActive != true) "first" else "update"} active=$active alarmable=$alarmable")
         mainHandler.post { onSosEntry(entry) }
     }
 
