@@ -6714,9 +6714,10 @@ class OfflineCallActivity : AppCompatActivity() {
                     // screen (groupCallScreen) that doesn't contain it, so a Toast is
                     // the one channel guaranteed visible regardless of which screen is
                     // currently showing.
-                    errorText.text = msg
+                    val friendly = com.opencall.relay.UserErrors.friendly(msg)     // Q1: one mapping; the raw text stays in the log below
+                    errorText.text = friendly
                     errorText.visibility = View.VISIBLE
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, friendly, Toast.LENGTH_SHORT).show()
                     Log.e("OfflineMediaTransport", msg)
                 }
             }
