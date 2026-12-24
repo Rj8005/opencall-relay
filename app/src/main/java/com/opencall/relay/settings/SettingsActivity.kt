@@ -60,6 +60,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvDeleteAccount.setOnClickListener { confirmDeleteAccount() }
         addShareRow()
         addOnlineAccountRow()
+        addAboutRows()
         addBleLinkTestRow()
     }
 
@@ -100,6 +101,33 @@ class SettingsActivity : AppCompatActivity() {
             ).apply { bottomMargin = (20 * density).toInt() }
         )
     }
+    /** Q7: About — version, privacy policy, terms. Plain rows that open the public pages in the browser. */
+    private fun addAboutRows() {
+        val anchor = binding.rowOfflineMeshSettings
+        val parent = anchor.parent as? android.widget.LinearLayout ?: return
+        val d = resources.displayMetrics.density
+        val pad = (16 * d).toInt()
+        fun row(label: String, url: String?) = android.widget.TextView(this).apply {
+            text = label
+            textSize = 14f
+            minHeight = (48 * d).toInt()                                   // Q2: 48 dp touch target
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(pad, 0, pad, 0)
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, com.opencall.relay.R.color.text_primary))
+            setBackgroundResource(com.opencall.relay.R.drawable.card_bg)
+            if (url != null) {
+                isClickable = true; isFocusable = true
+                contentDescription = "$label, opens in browser"
+                setOnClickListener { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) { } }
+            }
+        }
+        val lp = { android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (8 * d).toInt() } }
+        var at = parent.indexOfChild(anchor) + 1
+        parent.addView(row("OpenCall ${com.opencall.relay.BuildConfig.VERSION_NAME} \u00B7 Offline mode works without an account", null), at++, lp())
+        parent.addView(row("Privacy policy  \u203A", com.opencall.relay.LegalLinks.PRIVACY), at++, lp())
+        parent.addView(row("Terms of use  \u203A", com.opencall.relay.LegalLinks.TERMS), at++, lp())
+    }
+
     /** A2.1: "Online account" row — create / sign in with @username, password or the 12 words. */
     private fun addOnlineAccountRow() {
         if (!com.opencall.relay.LaunchFlags.showOnlineAccountEntry()) return           // L1
