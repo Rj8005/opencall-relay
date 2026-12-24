@@ -4011,6 +4011,7 @@ class OfflineCallActivity : AppCompatActivity() {
         // voiceNoteHoldButton rather than being a plain dialog-tap send.
         attachmentMenuButton = Button(this).apply {
             text = "+"
+            contentDescription = "Attach"
             visibility = View.GONE
             setOnClickListener { showAttachmentMenu() }
         }
@@ -5285,6 +5286,7 @@ class OfflineCallActivity : AppCompatActivity() {
         refresh()
         val minusBtn = Button(this).apply {
             text = "-"
+            contentDescription = "Decrease"
             setOnClickListener {
                 val v = (prefs.getInt(prefKey, default) - step).coerceIn(min, max)
                 prefs.edit().putInt(prefKey, v).apply()
@@ -5293,6 +5295,7 @@ class OfflineCallActivity : AppCompatActivity() {
         }
         val plusBtn = Button(this).apply {
             text = "+"
+            contentDescription = "Increase"
             setOnClickListener {
                 val v = (prefs.getInt(prefKey, default) + step).coerceIn(min, max)
                 prefs.edit().putInt(prefKey, v).apply()

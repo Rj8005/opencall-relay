@@ -239,6 +239,7 @@ class PhoneTabController(
         // unchanged.
         val backspace = TextView(activity).apply {
             text = "⌫"
+            contentDescription = "Delete last digit"; minWidth = (48 * activity.resources.displayMetrics.density).toInt(); minHeight = (48 * activity.resources.displayMetrics.density).toInt()   // Q2
             textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(colorOf(R.color.text_secondary))

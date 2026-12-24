@@ -258,6 +258,7 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(
             android.widget.TextView(this).apply {
                 text = "⇧"
+            contentDescription = "Share OpenCall"; minWidth = (48 * density).toInt(); minHeight = (48 * density).toInt()   // Q2
                 textSize = 20f
                 setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
                 setPadding((12 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())

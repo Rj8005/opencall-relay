@@ -66,6 +66,7 @@ object AppShell {
         }
         val gear = TextView(activity).apply {
             text = "⚙"
+            contentDescription = "Settings"; minWidth = (48 * density).toInt(); minHeight = (48 * density).toInt()   // Q2
             textSize = 20f
             setTextColor(colorOf(activity, R.color.text_secondary))
             setPadding((12 * density).toInt(), (8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt())
