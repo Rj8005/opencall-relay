@@ -789,3 +789,12 @@ Both are signed and group-encrypted like every type ≥ 4 (no change to `UNSIGNE
   a peer that connects later gets everything it has not acked immediately. A group message is also queued in the carrier (inner type 51).
 - A 1:1 message is *delivered* when its peer acks; a group message when the first peer acks (the ack count is shown).
 - A peer that does not know 51/52 skips them as unknown types (it will not show messages from this release; send type 4 for old peers is NOT done, to avoid double display).
+
+### 19.8 SOS episode id and update policy (A27)
+
+TYPE_SOS payload (MeshLocation v2) may carry 8 extra bytes AFTER the v2 extension block: `sosId` (u64 BE, non-zero = the high 64 bits of the
+sender's carrier msgId for this SOS episode). It is the same on every live, update-flagged and carried copy. Decoders that stop after the
+extension (older builds) ignore it. Receivers keep a persisted set of `(sender, sosId)` they alerted on (6 h): the first sight is an alert
+(sound + vibration), every later frame with that id is a silent in-place update, also after a restart. A frame for an episode already
+CLEARED is ignored. Senders repeat un-flagged every 30 s only until every known peer acked; afterwards they send a flagged (bit3) update
+only when the position moved > 25 m (not sooner than 60 s after the previous frame) or 120 s passed. Cancel broadcasts CLEAR and stops it all.

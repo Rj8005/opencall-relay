@@ -1662,7 +1662,8 @@ class OfflineMediaTransport(
         onFindResponse = { entry -> onFindResponse?.invoke(entry) },
         onSosAckUpdate = { seenBy, total -> onSosAckProgress?.invoke(seenBy, total) },
         onPositionUpdated = { nodeId -> onPositionUpdated?.invoke(nodeId) },
-        signForCarry = { dst, type, payload -> signForCarry(dst, type, payload) }
+        signForCarry = { dst, type, payload -> signForCarry(dst, type, payload) },
+        seenSosIds = SosSeenStore(java.io.File(context.filesDir, "sos_seen.json"))
     )
 
     /** PHASE 6 TRACK C: bound as a method reference (not an inline lambda) from
@@ -5347,6 +5348,9 @@ class OfflineMediaTransport(
             meshSosManager.checkAndRecordDuplicate(rHeader.srcId, rHeader.type, plain)
         ) {
             statDrop(rHeader.type, "dup-sos")
+            MeshLocation.decode(plain)?.let { l ->
+                Log.d("OFFTRACE", "SOS: rx suppressed sosId=${SosPolicy.idString(rHeader.srcId, l.sosId) ?: "none"} from=${MeshFrame.hex(rHeader.srcId)} seq=${l.msgSeq}")
+            }
             val seq = MeshLocation.decode(plain)?.msgSeq
             logPerSrcThrottled(rHeader.srcId) { "MESH: dropped duplicate type=${rHeader.type} from=${MeshFrame.hex(rHeader.srcId)} seq=$seq" }
             return

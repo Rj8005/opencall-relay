@@ -88,7 +88,9 @@ class MeshSosManager(
     /** A1.3: signs [payload] for (dst, type) exactly like a live frame — the carry queue must hold the
      *  ORIGINAL signed wire payload (trailer included) so a receiver can verify it. Null = store the
      *  payload unsigned (legacy format; never used in production wiring). */
-    private val signForCarry: ((dst: Long, type: Byte, payload: ByteArray) -> ByteArray)? = null
+    private val signForCarry: ((dst: Long, type: Byte, payload: ByteArray) -> ByteArray)? = null,
+    /** A27: episode ids already alerted on (persisted by the owner). */
+    private val seenSosIds: SosSeenStore = SosSeenStore(null)
 ) {
     /** Shared shape for both an incoming SOS beacon and an incoming FIND_RESP —
      *  both carry the same [MeshLocation] payload, just addressed differently. */
@@ -263,14 +265,25 @@ class MeshSosManager(
         // every broadcastSos() call below upserts the SAME carrier queue entry.
         ourSosMsgId = MeshCarrier.newMsgId()
         sosRunnable?.let { mainHandler.removeCallbacks(it) }
+        lastSentAtMs = 0L; lastSentHadFix = false; lastSentLatE7 = 0; lastSentLonE7 = 0
         val runnable = object : Runnable {
             override fun run() {
                 if (!sosActive) return
-                // A21: stop hammering once every known peer acked — only a flagged position refresh, >= 60 s apart.
                 val acked = ackedByForMySos.size
                 val total = otherMemberCount()
-                broadcastSos(sosMessage, isUpdate = SosPolicy.isUpdateFrame(acked, total))
-                mainHandler.postDelayed(this, SosPolicy.nextIntervalMs(acked, total))
+                val now = System.currentTimeMillis()
+                if (!SosPolicy.allAcked(acked, total)) {
+                    // Somebody has not confirmed yet (or a new phone joined): the full alert cadence, un-flagged.
+                    broadcastSos(sosMessage, isUpdate = false)
+                    mainHandler.postDelayed(this, SosPolicy.ALERT_INTERVAL_MS)
+                } else {
+                    // A27: everyone acked -> NO timed repeats. Look every 10 s; send only if the position moved > 25 m
+                    // (>= 60 s after the last frame) or 120 s passed since the last frame.
+                    val loc = buildLocationPayload(nextMsgSeq.getAndIncrement(), sosMessage)
+                    val moved = SosPolicy.movedMeters(lastSentHadFix, lastSentLatE7, lastSentLonE7, loc.hasFix, loc.latE7, loc.lonE7)
+                    if (SosPolicy.shouldSendUpdate(moved, now - lastSentAtMs)) sendSosLoc(loc.copy(isUpdate = true), isUpdate = true)
+                    mainHandler.postDelayed(this, SosPolicy.UPDATE_CHECK_MS)
+                }
             }
         }
         sosRunnable = runnable
@@ -296,9 +309,24 @@ class MeshSosManager(
         ourSosMsgId = null
     }
 
+    private var lastSentAtMs = 0L
+    private var lastSentHadFix = false
+    private var lastSentLatE7 = 0
+    private var lastSentLonE7 = 0
+
+    private fun sosIdFor(carrierMsgId: String): Long =
+        (try { java.util.UUID.fromString(carrierMsgId).mostSignificantBits } catch (_: Exception) { carrierMsgId.hashCode().toLong() }).let { if (it == 0L) 1L else it }
+
     private fun broadcastSos(message: String, isUpdate: Boolean = false) {
-        val seq = nextMsgSeq.getAndIncrement()
-        val loc = buildLocationPayload(seq, message).copy(isUpdate = isUpdate)
+        sendSosLoc(buildLocationPayload(nextMsgSeq.getAndIncrement(), message).copy(isUpdate = isUpdate), isUpdate)
+    }
+
+    private fun sendSosLoc(built: MeshLocation, isUpdate: Boolean) {
+        val seq = built.msgSeq
+        val msgId = ourSosMsgId ?: MeshCarrier.newMsgId().also { ourSosMsgId = it }
+        // A27: the wire carries a stable episode id derived from the carrier msgId, identical on every live and carried copy.
+        val loc = built.copy(sosId = sosIdFor(msgId))
+        lastSentAtMs = System.currentTimeMillis(); lastSentHadFix = loc.hasFix; lastSentLatE7 = loc.latE7; lastSentLonE7 = loc.lonE7
         val payload = MeshLocation.encode(loc)
         sendFrame(MeshFrame.BROADCAST_ID, typeSos, payload)
         Log.d(
@@ -310,7 +338,6 @@ class MeshSosManager(
         // party member currently out of range gets it the moment they reconnect.
         // BUG 1 FIX 1: expiryMins=SOS_CARRY_EXPIRY_MINS (was 0/never) — see that
         // constant's doc for why an SOS must not be carriable forever.
-        val msgId = ourSosMsgId ?: MeshCarrier.newMsgId().also { ourSosMsgId = it }
         // A1.3: the phone's OWN SOS is carried as the signed wire payload too (it used to be stored
         // bare, so every receiver rejected it as "no signature trailer").
         val carried = signForCarry?.invoke(MeshFrame.BROADCAST_ID, typeSos, payload)
@@ -362,7 +389,23 @@ class MeshSosManager(
         // subsequent 30s repeats, rather than looking like a fresh onset every
         // time); a fresh episode (no existing entry, or the previous one was
         // CLEARed) always starts alarmable.
-        val alarmable = computeAlarmable(
+        // A27: classify by EPISODE id. The id is recorded the first time it is seen (persisted, so also across a restart);
+        // any later frame carrying it — live, update-flagged, carried replay — is a silent update of the existing alert.
+        val sosKey = SosPolicy.idString(header.srcId, loc.sosId)
+        val seenBefore = active && sosKey != null && !seenSosIds.firstSight(sosKey)
+        val previousActive0 = sosEntries[header.srcId]?.active
+        val kind = SosPolicy.classifyById(sosKey != null, seenBefore, previousActive0, active)
+        if (active && kind == SosPolicy.Kind.UPDATE && previousActive0 == false) {
+            // a stale copy (carried replay) of an episode this phone already saw CLEARED: ignore it, do not revive the alert
+            Log.d("OFFTRACE", "SOS: rx suppressed sosId=$sosKey from=${MeshFrame.hex(header.srcId)} (episode already cleared)")
+            return
+        }
+        Log.d("OFFTRACE", "SOS: rx ${if (!active) "clear" else if (kind == SosPolicy.Kind.FIRST) "alert" else "update"} " +
+            "sosId=${sosKey ?: "none"} from=${MeshFrame.hex(header.srcId)} live=$isLive flaggedUpdate=${loc.isUpdate}")
+        val alarmable = if (active && kind == SosPolicy.Kind.UPDATE) {
+            // never a new alarm: keep whatever the existing alert had; after a restart (no entry) it stays silent
+            sosEntries[header.srcId]?.takeIf { it.active }?.alarmable ?: false
+        } else computeAlarmable(
             active = active,
             isLive = isLive,
             ageSec = ageSec,
@@ -405,13 +448,12 @@ class MeshSosManager(
             mainHandler.post { onPositionUpdated(header.srcId) }
         }
         maybeRecalibrateBarometer(loc, MeshFrame.hex(header.srcId))
-        val kind = SosPolicy.classify(previousActive, active)
         if (header.srcId != localNodeId && SosPolicy.shouldAck(active, loc.isUpdate, kind)) {
             sendFrame(header.srcId, typeSosAck, ByteArray(0))
         }
         // A19: one line per SOS surfaced to the UI — first (new episode) vs update (same episode re-seen).
-        Log.d("OFFTRACE", "SOS: alert shown sosId=${sosMsgIdBySender[header.srcId] ?: "none"} from=${MeshFrame.hex(header.srcId)} " +
-            "${if (kind == SosPolicy.Kind.FIRST) "first" else "update"} active=$active alarmable=$alarmable")
+        Log.d("OFFTRACE", "SOS: alert ${if (kind == SosPolicy.Kind.FIRST) "shown" else "updated"} sosId=${sosKey ?: "none"} " +
+            "from=${MeshFrame.hex(header.srcId)} active=$active alarmable=$alarmable")
         mainHandler.post { onSosEntry(entry) }
     }
 

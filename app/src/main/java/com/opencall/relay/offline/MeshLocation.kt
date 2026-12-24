@@ -102,7 +102,10 @@ data class MeshLocation(
     val seqSinceBoot: Int = 0,
     /** A21: flags bit3. Set on the low-rate position refresh a sender emits AFTER every known peer acked its SOS. A receiver that
      *  already has this sender's active SOS updates it silently; one that has none treats it as a first alert (never missed). */
-    val isUpdate: Boolean = false
+    val isUpdate: Boolean = false,
+    /** A27: stable id of one SOS episode, appended AFTER the v2 extension (8 bytes; absent = 0 = a sender without ids). Same value
+     *  on every live and carried copy of that episode, so a receiver can tell "same SOS again" from "a new SOS" without a clock. */
+    val sosId: Long = 0L
 ) {
     val latitude: Double get() = latE7 / 1e7
     val longitude: Double get() = lonE7 / 1e7
@@ -243,6 +246,7 @@ data class MeshLocation(
                 val speedRaw = buf.get().toInt() and 0xFF
                 val speedCms = if (speedRaw == SPEED_UNKNOWN_RAW) null else speedRaw
                 val seqSinceBoot = buf.short.toInt() and 0xFFFF
+                val sosId = if (buf.remaining() >= 8) buf.long else 0L
 
                 MeshLocation(
                     payloadVersion = PAYLOAD_VERSION,
@@ -263,7 +267,8 @@ data class MeshLocation(
                     headingDeg = headingDeg,
                     speedCms = speedCms,
                     seqSinceBoot = seqSinceBoot,
-                    isUpdate = isUpdate
+                    isUpdate = isUpdate,
+                    sosId = sosId
                 )
             } catch (_: Exception) {
                 // Any other malformed/truncated shape (shouldn't happen given the
@@ -279,7 +284,7 @@ data class MeshLocation(
         fun encode(loc: MeshLocation): ByteArray {
             val msgBytes = loc.message.toByteArray(Charsets.UTF_8)
                 .let { if (it.size > MAX_MESSAGE_BYTES) it.copyOf(MAX_MESSAGE_BYTES) else it }
-            val buf = ByteBuffer.allocate(HEADER_SIZE + msgBytes.size + V2_EXTENSION_SIZE)
+            val buf = ByteBuffer.allocate(HEADER_SIZE + msgBytes.size + V2_EXTENSION_SIZE + (if (loc.sosId != 0L) 8 else 0))
             buf.put(PAYLOAD_VERSION.toByte())
 
             var flags = 0
@@ -317,6 +322,7 @@ data class MeshLocation(
             val speedRaw = loc.speedCms?.coerceIn(0, 254) ?: SPEED_UNKNOWN_RAW
             buf.put(speedRaw.toByte())
             buf.putShort((loc.seqSinceBoot and 0xFFFF).toShort())
+            if (loc.sosId != 0L) buf.putLong(loc.sosId)
 
             return buf.array()
         }
