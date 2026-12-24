@@ -2686,9 +2686,19 @@ class OfflineMediaTransport(
         // beacon mode — sheds camera/mic/call, drops broadcast/GPS cadence, and
         // duty-cycles Wi-Fi. See SosBeaconMode's class doc for exactly what that
         // does and does not mean on stock Android.
-        sosBeaconMode.enter(this)
+        // A21: beacon mode (radio duty-cycling) only when it can help — not while a group is connected, not while charging.
+        val groupConnected = isMeshConnected()
+        val charging = currentBatteryPercentAndCharging().second
+        if (SosPolicy.beaconMayAutoEngage(groupConnected, charging)) sosBeaconMode.enter(this)
+        else Log.d("OFFTRACE", "BEACON: not engaged (groupConnected=$groupConnected charging=$charging)")
         bleBeacon.setSosActive(true)
     }
+
+    /** A21: at least one other member is currently in the roster. */
+    fun isMeshConnected(): Boolean = alive.get() && routingTable.roster().any { it.nodeId != localNodeId }
+
+    /** A21: a 1:1 or group call is live — its links must not be duty-cycled. */
+    fun hasActiveCall(): Boolean = groupCall != null || activeCallPeerId != null
 
     /** PHASE 5A: clears this device's own SOS beacon — see MeshSosManager.stopSos.
      *  PHASE 5BC: no longer stops location — it's session-scoped now (see stop()),

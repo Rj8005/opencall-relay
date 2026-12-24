@@ -266,8 +266,11 @@ class MeshSosManager(
         val runnable = object : Runnable {
             override fun run() {
                 if (!sosActive) return
-                broadcastSos(sosMessage)
-                mainHandler.postDelayed(this, SOS_REPEAT_INTERVAL_MS)
+                // A21: stop hammering once every known peer acked — only a flagged position refresh, >= 60 s apart.
+                val acked = ackedByForMySos.size
+                val total = otherMemberCount()
+                broadcastSos(sosMessage, isUpdate = SosPolicy.isUpdateFrame(acked, total))
+                mainHandler.postDelayed(this, SosPolicy.nextIntervalMs(acked, total))
             }
         }
         sosRunnable = runnable
@@ -293,14 +296,15 @@ class MeshSosManager(
         ourSosMsgId = null
     }
 
-    private fun broadcastSos(message: String) {
+    private fun broadcastSos(message: String, isUpdate: Boolean = false) {
         val seq = nextMsgSeq.getAndIncrement()
-        val loc = buildLocationPayload(seq, message)
+        val loc = buildLocationPayload(seq, message).copy(isUpdate = isUpdate)
         val payload = MeshLocation.encode(loc)
         sendFrame(MeshFrame.BROADCAST_ID, typeSos, payload)
         Log.d(
             "OFFTRACE",
-            "SOS: broadcast seq=$seq hasFix=${loc.hasFix} msgLen=${loc.message.toByteArray(Charsets.UTF_8).size}"
+            "SOS: broadcast seq=$seq hasFix=${loc.hasFix} msgLen=${loc.message.toByteArray(Charsets.UTF_8).size} " +
+                "${if (isUpdate) "update" else "alert"} sosId=${ourSosMsgId ?: "new"} acked=${ackedByForMySos.size}/${otherMemberCount()}"
         )
         // PHASE 6 TRACK A: also upsert into the generalized carry queue so a
         // party member currently out of range gets it the moment they reconnect.
@@ -401,12 +405,13 @@ class MeshSosManager(
             mainHandler.post { onPositionUpdated(header.srcId) }
         }
         maybeRecalibrateBarometer(loc, MeshFrame.hex(header.srcId))
-        if (active && header.srcId != localNodeId) {
+        val kind = SosPolicy.classify(previousActive, active)
+        if (header.srcId != localNodeId && SosPolicy.shouldAck(active, loc.isUpdate, kind)) {
             sendFrame(header.srcId, typeSosAck, ByteArray(0))
         }
         // A19: one line per SOS surfaced to the UI — first (new episode) vs update (same episode re-seen).
         Log.d("OFFTRACE", "SOS: alert shown sosId=${sosMsgIdBySender[header.srcId] ?: "none"} from=${MeshFrame.hex(header.srcId)} " +
-            "${if (active && previousActive != true) "first" else "update"} active=$active alarmable=$alarmable")
+            "${if (kind == SosPolicy.Kind.FIRST) "first" else "update"} active=$active alarmable=$alarmable")
         mainHandler.post { onSosEntry(entry) }
     }
 

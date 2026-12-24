@@ -345,7 +345,7 @@ Big-endian. Written only in v2; decoded as v1 or v2.
 ```
 offset size field
 0      1    payloadVersion   1 or 2 (anything else -> decode fails)
-1      1    flags            bit0 hasFix, bit1 isMoving, bit2 batteryLow
+1      1    flags            bit0 hasFix, bit1 isMoving, bit2 batteryLow, bit3 isUpdate (A21: a flagged low-rate refresh after every known peer acked the SOS; an old decoder ignores bit3)
 2      4    msgSeq           u32, per-sender monotonic, the dedupe key
 6      4    latE7            i32 degrees*1e7   (written 0 when hasFix = 0)
 10     4    lonE7            i32               (written 0 when hasFix = 0)

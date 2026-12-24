@@ -95,8 +95,7 @@ class SosBeaconMode private constructor(context: Context) {
         // Tear down anything media-related via the transport's OWN existing,
         // unmodified public teardown paths — never touches encoder/decoder/
         // camera/Opus code directly.
-        transport.endCall()
-        transport.leaveGroupCall()
+        // A21: an SOS must never end or disturb an active call — endCall()/leaveGroupCall() used to run here.
 
         acquirePartialWakeLock()
         transport.setPositionBroadcastIntervalMs(POSITION_INTERVAL_MS)
@@ -154,7 +153,9 @@ class SosBeaconMode private constructor(context: Context) {
                 if (!active) return
                 val now = System.currentTimeMillis()
                 val stayUpForInbound = now - lastInboundAtMs < STAY_UP_AFTER_INBOUND_MS
-                if (dutyCycleIsOn && !stayUpForInbound) {
+                // A21: links that carry an active call are never duty-cycled.
+                val callActive = transport?.hasActiveCall() == true
+                if (dutyCycleIsOn && !stayUpForInbound && SosPolicy.mayDutyCycleLinks(callActive)) {
                     dutyCycleIsOn = false
                     OfflineCallService.releaseWifiLockForBeacon()
                     mainHandler.postDelayed(this, TAG_OFF_MS)

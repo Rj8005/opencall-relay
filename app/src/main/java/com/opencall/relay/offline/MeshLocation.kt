@@ -15,7 +15,7 @@ import java.nio.ByteBuffer
  * byte-for-byte the same way PHASE 5A's decoder did:
  *   offset size field
  *   0      1    payloadVersion (1 for this layout)
- *   1      1    flags: bit0 hasFix, bit1 isMoving, bit2 batteryLow
+ *   1      1    flags: bit0 hasFix, bit1 isMoving, bit2 batteryLow, bit3 isUpdate (A21)
  *   2      4    msgSeq        — uint32, per-sender monotonic, the dedupe key field
  *   6      4    latitude      — int32, degrees * 1e7
  *   10     4    longitude     — int32, degrees * 1e7
@@ -99,7 +99,10 @@ data class MeshLocation(
     val speedCms: Int? = null,
     /** Monotonic per-device counter since boot, uint16 range — 0 for a v1-decoded
      *  payload (no such field existed). */
-    val seqSinceBoot: Int = 0
+    val seqSinceBoot: Int = 0,
+    /** A21: flags bit3. Set on the low-rate position refresh a sender emits AFTER every known peer acked its SOS. A receiver that
+     *  already has this sender's active SOS updates it silently; one that has none treats it as a first alert (never missed). */
+    val isUpdate: Boolean = false
 ) {
     val latitude: Double get() = latE7 / 1e7
     val longitude: Double get() = lonE7 / 1e7
@@ -124,6 +127,7 @@ data class MeshLocation(
         private const val FLAG_HAS_FIX = 0x01
         private const val FLAG_IS_MOVING = 0x02
         private const val FLAG_BATTERY_LOW = 0x04
+        private const val FLAG_IS_UPDATE = 0x08
 
         private const val ACCURACY_UNKNOWN_RAW = 0xFFFF
         // 0x8000 as a raw (unsigned-read) 16-bit pattern is Short.MIN_VALUE (-32768)
@@ -171,6 +175,7 @@ data class MeshLocation(
                 val hasFix = (flags and FLAG_HAS_FIX) != 0
                 val isMoving = (flags and FLAG_IS_MOVING) != 0
                 val batteryLow = (flags and FLAG_BATTERY_LOW) != 0
+                val isUpdate = (flags and FLAG_IS_UPDATE) != 0
 
                 val msgSeq = buf.int.toLong() and 0xFFFFFFFFL
                 val rawLat = buf.int
@@ -219,7 +224,8 @@ data class MeshLocation(
                         pressureHpaX10 = null,
                         headingDeg = null,
                         speedCms = null,
-                        seqSinceBoot = 0
+                        seqSinceBoot = 0,
+                        isUpdate = isUpdate
                     )
                 }
 
@@ -256,7 +262,8 @@ data class MeshLocation(
                     pressureHpaX10 = pressureHpaX10,
                     headingDeg = headingDeg,
                     speedCms = speedCms,
-                    seqSinceBoot = seqSinceBoot
+                    seqSinceBoot = seqSinceBoot,
+                    isUpdate = isUpdate
                 )
             } catch (_: Exception) {
                 // Any other malformed/truncated shape (shouldn't happen given the
@@ -279,6 +286,7 @@ data class MeshLocation(
             if (loc.hasFix) flags = flags or FLAG_HAS_FIX
             if (loc.isMoving) flags = flags or FLAG_IS_MOVING
             if (loc.batteryLow) flags = flags or FLAG_BATTERY_LOW
+            if (loc.isUpdate) flags = flags or FLAG_IS_UPDATE
             buf.put(flags.toByte())
 
             buf.putInt((loc.msgSeq and 0xFFFFFFFFL).toInt())
