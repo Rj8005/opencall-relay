@@ -112,7 +112,7 @@ class VideoScaleTest {
 
     // ── retry / band ─────────────────────────────────────────────────────────
     @Test fun `decoder configure retries back off then give up`() {
-        assertEquals(listOf<Long?>(200, 400, 800, 1600, 3200, null), (0..5).map { DecoderRetry.delayMs(it) })
+        assertEquals(listOf<Long?>(300, 1000, 2000, null), (0..3).map { DecoderRetry.delayMs(it) })
     }
 
     @Test fun `band plan asks 5 GHz first only when supported and falls back to 2_4`() {

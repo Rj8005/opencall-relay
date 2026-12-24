@@ -88,8 +88,10 @@ object VideoForward {
 
 /** Decoder configure retry: 200 ms, 400, 800, 1600, 3200 — then give up (the tile stays degraded until a new config/surface). */
 object DecoderRetry {
-    const val MAX_ATTEMPTS = 5
-    fun delayMs(attempt: Int): Long? = if (attempt in 0 until MAX_ATTEMPTS) 200L shl attempt else null
+    /** A30: 300 ms, 1 s, 2 s, then give up (a new surfaceCreated/surfaceChanged always retries immediately and starts over). */
+    private val SCHEDULE_MS = longArrayOf(300L, 1_000L, 2_000L)
+    val MAX_ATTEMPTS = SCHEDULE_MS.size
+    fun delayMs(attempt: Int): Long? = if (attempt in SCHEDULE_MS.indices) SCHEDULE_MS[attempt] else null
 }
 
 /** Group-owner band choice: ask for 5 GHz when the radio supports it, fall back to 2.4 GHz if the 5 GHz group cannot be created. */

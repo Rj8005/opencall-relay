@@ -2619,9 +2619,11 @@ class OfflineMediaTransport(
             return
         }
         if (groupDecoderReady[nodeId] != true) {
-            val csd = groupPendingCsd[nodeId]
+            // A30: a failed configure leaves the pending csd (or at least the cache) — retry NOW, not after the timed backoff
+            val csd = groupPendingCsd[nodeId]?.takeIf { it.isNotEmpty() }
+                ?: groupCsdCache[nodeId]?.let { listOf(it) }
             if (!csd.isNullOrEmpty()) {
-                log("OFFTRACE: MEDIA: csd retry on surface for ${MeshFrame.hex(nodeId)}")
+                log("OFFTRACE: MEDIA: csd retry on surface for ${MeshFrame.hex(nodeId)} (immediate)")
                 configureGroupDecoder(nodeId, combineByteArrays(csd), requestKeyframeAfter = true)
                 if (groupDecoders.containsKey(nodeId)) {
                     groupPendingCsd.remove(nodeId)
@@ -7869,7 +7871,7 @@ class OfflineMediaTransport(
     private val noSurfaceLogged = ConcurrentHashMap.newKeySet<Long>()
 
     /** A24: a failed configure (e.g. a stale Surface or a hardware decoder still being released from the previous call) is retried
-     *  with backoff — 200 ms, 400, 800, 1600, 3200 — each time asking for a keyframe once it works. */
+     *  with backoff — 300 ms, 1 s, 2 s — each time asking for a keyframe once it works. */
     private fun scheduleGroupDecoderRetry(srcId: Long, csd: ByteArray, attempt: Int) {
         val delay = DecoderRetry.delayMs(attempt) ?: run {
             logE("OFFTRACE: MEDIA: group decoder for ${MeshFrame.hex(srcId)} gave up after ${DecoderRetry.MAX_ATTEMPTS} configure attempts")
@@ -7905,6 +7907,7 @@ class OfflineMediaTransport(
         // socket write) can be issued AFTER the lock is released, never under it.
         var configured = false
         synchronized(groupDecoderLock(srcId)) {
+            if (groupDecoders.containsKey(srcId)) return                   // A30: a surface retry and a timed retry must not both configure
             try {
                 val fmt = MediaFormat.createVideoFormat("video/avc", WIDTH, HEIGHT).apply {
                     setByteBuffer("csd-0", ByteBuffer.wrap(csd))
@@ -7926,7 +7929,12 @@ class OfflineMediaTransport(
                 log("MEDIA: group tile decoder configured for ${MeshFrame.hex(srcId)} (csd ${csd.size} bytes)")
                 configured = true
             } catch (e: Exception) {
-                if (running.get()) logE("OFFTRACE: MEDIA: group decoder configure FAILED for ${MeshFrame.hex(srcId)}: ${e.javaClass.name}: ${e.message}")
+                if (running.get()) {
+                    // A30: IllegalArgumentException arrives with an EMPTY message — log toString() and the first frames, and the inputs.
+                    val frames = e.stackTrace.take(5).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                    logE("OFFTRACE: MEDIA: group decoder configure FAILED for ${MeshFrame.hex(srcId)}: $e at [$frames] " +
+                        "surfaceValid=${surface.isValid} fmt=${WIDTH}x$HEIGHT csd=${csd.size}B attempt=$attempt")
+                }
                 // PHASE 8 STEP 2: fault isolation — this srcId's tile goes
                 // degraded; nothing else about the call is touched (not
                 // groupCall.participants, not any other peer's state).
