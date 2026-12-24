@@ -10,6 +10,7 @@ object TurnClient {
 
     fun fetch(account: AccountCrypto.AccountKey): Server? {
         cache?.let { (s, exp) -> if (System.currentTimeMillis() < exp - 5 * 60_000L) return s }
+        if (!com.opencall.relay.LaunchFlags.mayFetchTurn()) throw java.io.IOException("online features are off")
         val req = Request.Builder().url(OcpHttp.NODE + "/turn-cred")
             .header("Authorization", AccountCrypto.authHeader(account, "GET", "/turn-cred", "")).get().build()
         return try {

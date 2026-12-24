@@ -61,7 +61,7 @@ class GatewayController(context: Context, private val host: Host) {
     private val stateListener = OnlineSession.StateListener { s -> main.post { if (s == OnlineSession.State.REGISTERED && active) hello() } }
 
     fun start() {
-        if (started) return
+        if (started || !com.opencall.relay.LaunchFlags.mayStartGateway()) return
         started = true
         session.addMessageListener(sessionListener); session.addStateListener(stateListener); session.addBinaryListener(binaryListener)
         com.opencall.relay.online.NetworkMonitor.get(app).start()

@@ -388,7 +388,7 @@ class PhoneTabController(
         } else ContactsScreen.build(activity, ocpMatches) { number -> dial(number) }
         return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(activity).apply {
+            if (com.opencall.relay.LaunchFlags.showOnlineContactsEntry()) addView(TextView(activity).apply {
                 text = "OpenCall contacts (@username / QR)  ›"
                 textSize = 15f
                 setTextColor(colorOf(R.color.accent_blue))

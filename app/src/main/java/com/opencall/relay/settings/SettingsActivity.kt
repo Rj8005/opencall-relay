@@ -102,6 +102,7 @@ class SettingsActivity : AppCompatActivity() {
     }
     /** A2.1: "Online account" row — create / sign in with @username, password or the 12 words. */
     private fun addOnlineAccountRow() {
+        if (!com.opencall.relay.LaunchFlags.showOnlineAccountEntry()) return           // L1
         val anchor = binding.rowOfflineMeshSettings
         val parent = anchor.parent as? android.widget.LinearLayout ?: return
         val density = resources.displayMetrics.density

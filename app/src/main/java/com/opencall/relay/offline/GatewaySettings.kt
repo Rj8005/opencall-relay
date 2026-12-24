@@ -52,6 +52,7 @@ class GatewaySettings private constructor(context: Context) {
 
     /** RTT to the signal server (HTTPS /health), measured off the main thread; -1 when unreachable. */
     fun probeRtt() {
+        if (!com.opencall.relay.LaunchFlags.mayStartGateway()) { rttMs = -1; return }
         if (probing || !monitor.state.validated) { if (!monitor.state.validated) rttMs = -1; return }
         probing = true
         Thread({

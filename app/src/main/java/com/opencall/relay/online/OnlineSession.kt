@@ -86,6 +86,7 @@ class OnlineSession private constructor(context: Context) {
     fun refresh() { main.post { closeSocket("account changed"); attempt = 0; evaluate() } }
 
     private fun evaluate() {
+        if (!com.opencall.relay.LaunchFlags.mayOpenOnlineSession()) return          // L1: no socket, no retry loop
         val want = SessionPolicy.shouldBeOpen(OnlineAccount.isSignedIn(app), monitor.state.validated, foreground, callActive, pushWake(), gatewayActive)
         if (want && socket == null && retry == null) connect()
         if (!want) { cancelRetry(); closeSocket("not wanted") }

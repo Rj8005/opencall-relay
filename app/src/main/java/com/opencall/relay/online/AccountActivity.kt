@@ -57,7 +57,7 @@ class AccountActivity : Activity() {
     private fun render() {
         root.removeAllViews()
         root.addView(text("Online account", 22f, true))
-        root.addView(button("Gateway & twin groups") { startActivity(android.content.Intent(this, com.opencall.relay.offline.GatewayActivity::class.java)) })
+        if (com.opencall.relay.LaunchFlags.showGatewayEntry()) root.addView(button("Gateway & twin groups") { startActivity(android.content.Intent(this, com.opencall.relay.offline.GatewayActivity::class.java)) })
         val acct = OnlineAccount.get(this)
         if (acct != null) renderSignedIn(acct) else renderSignedOut()
     }

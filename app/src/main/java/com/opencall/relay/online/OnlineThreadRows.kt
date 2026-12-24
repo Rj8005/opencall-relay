@@ -15,7 +15,7 @@ object OnlineThreadRows {
         OcpContacts.all(context).firstOrNull { it.ocp == peer }?.label ?: (peer.take(12) + "…")
 
     fun build(activity: Activity): List<View> {
-        if (!OnlineAccount.isSignedIn(activity)) return emptyList()
+        if (!com.opencall.relay.LaunchFlags.showOnlineMessageRows() || !OnlineAccount.isSignedIn(activity)) return emptyList()
         val d = activity.resources.displayMetrics.density
         fun row(title: String, sub: String, unread: Int, onClick: () -> Unit) = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

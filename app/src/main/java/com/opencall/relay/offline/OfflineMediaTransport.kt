@@ -2003,6 +2003,7 @@ class OfflineMediaTransport(
 
     /** BRIDGED_MSG (50) arriving here. Gateway / data mule: upload it as is. Addressee: verify and open it like any online message. */
     private fun handleBridgedFrame(header: MeshFrame.Header, payload: ByteArray, isLive: Boolean) {
+        if (!com.opencall.relay.LaunchFlags.mayStartGateway()) return           // L1: no gateway/bridging in this build
         val env = GatewayWire.unwrapBridged(payload) ?: return
         val j = try { org.json.JSONObject(env) } catch (_: Exception) { return }
         val me = com.opencall.relay.online.OnlineAccount.get(context)

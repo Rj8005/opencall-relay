@@ -541,6 +541,10 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(shareIntent, "Send invite via"))
         }
 
+        if (!LaunchFlags.mayUseDirectory()) {                              // L1: the SMS relay is an ocp-node endpoint
+            view.findViewById<Button>(R.id.textbelt_btn).visibility = View.GONE
+            view.findViewById<View>(R.id.textbelt_status).visibility = View.GONE
+        }
         view.findViewById<Button>(R.id.textbelt_btn).setOnClickListener {
             sendViaTextBelt(e164, inviteURL,
                 view.findViewById(R.id.textbelt_status))

@@ -47,7 +47,7 @@ object OcpHttp {
     fun vaultPost(path: String, body: JSONObject): Result =
         exec(Request.Builder().url(SIGNAL_HTTP + path).post(body.toString().toRequestBody(JSON)).build(), "POST $path")
 
-    private fun exec(req: Request, label: String): Result = try {
+    private fun exec(req: Request, label: String): Result = if (!com.opencall.relay.LaunchFlags.mayUseDirectory()) Result(0, null, "disabled") else try {
         client.newCall(req).execute().use { r ->
             val text = r.body?.string().orEmpty()
             val json = try { if (text.isNotEmpty()) JSONObject(text) else null } catch (_: Exception) { null }

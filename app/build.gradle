@@ -60,9 +60,18 @@ android {
         debug {
             applicationIdSuffix ""
             debuggable true
+            // L1: launch scope. Debug keeps the online features for development; release ships the offline product only.
+            buildConfigField "boolean", "ONLINE_IDENTITY", "true"
+            buildConfigField "boolean", "ONLINE_MESSAGING", "true"
+            buildConfigField "boolean", "PUSH", "true"
+            buildConfigField "boolean", "GATEWAY_TWIN", "true"
         }
         release {
             signingConfig signingConfigs.release
+            buildConfigField "boolean", "ONLINE_IDENTITY", "false"
+            buildConfigField "boolean", "ONLINE_MESSAGING", "false"
+            buildConfigField "boolean", "PUSH", "false"
+            buildConfigField "boolean", "GATEWAY_TWIN", "false"
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

@@ -19,6 +19,7 @@ import com.opencall.relay.online.OnlineSession
  */
 class OcpMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
+        if (!com.opencall.relay.LaunchFlags.mayRegisterPush()) return
         Thread({ PushRegistration.register(applicationContext, token) }, "PushRegister").start()
     }
 
