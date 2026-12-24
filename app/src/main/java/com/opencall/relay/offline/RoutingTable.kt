@@ -422,6 +422,8 @@ class PeerLink(
         fun s(q: ArrayBlockingQueue<Timed>): String = "${q.size}/${q.peek()?.let { (nowNanos - it.atNanos) / 1_000_000 } ?: 0}ms"
         return "ctl=${s(controlQueue)} aud=${s(audioQueue)} vid=${s(videoQueue)}"
     }
+    /** A24: how long the oldest queued video frame has been waiting (0 when the lane is empty). */
+    fun videoQueueAgeMs(nowNanos: Long = System.nanoTime()): Long = videoQueue.peek()?.let { (nowNanos - it.atNanos) / 1_000_000 } ?: 0L
     fun videoQueueDepth(): Int = videoQueue.size
     fun audioQueueDepth(): Int = audioQueue.size
     fun videoQueueCapacity(): Int = policy.videoQueueFrames

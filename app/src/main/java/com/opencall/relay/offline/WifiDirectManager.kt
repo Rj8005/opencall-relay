@@ -1525,6 +1525,13 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
             }
             override fun onFailure(reason: Int) {
                 Log.e("OFFTRACE", "ELECT: createGroup onFailure reason=$reason attempt=$connectAttemptCount path=$path")
+                val fallback = hostBandFallback
+                if (fallback != null && config != null) {
+                    hostBandFallback = null
+                    Log.w("OFFTRACE", "P2P: 5GHz group failed (reason=$reason) — falling back to 2.4GHz")
+                    mainHandler.post { if (state == P2pState.CONNECTING) issueCreateGroup(fallback, path, peerTag) }
+                    return
+                }
                 if (!isTerminalConnectFailure(reason) && shouldRetryConnectAfterBusy(connectAttemptCount)) {
                     mainHandler.postDelayed({
                         if (state != P2pState.CONNECTING) return@postDelayed
@@ -1763,6 +1770,9 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
      *  negotiated createGroup (used by MeshElection's re-formation path,
      *  which has no specific peer to derive a passphrase against — see
      *  OfflineCallActivity.becomeNewGoAfterElection). */
+    /** A24: the 2.4 GHz twin of the 5 GHz group config host() just requested; consumed once by issueCreateGroup's onFailure. */
+    @Volatile private var hostBandFallback: WifiP2pConfig? = null
+
     @SuppressLint("MissingPermission")
     fun host(peerTag: String, networkName: String? = null, passphrase: String? = null, onOutcome: ((Boolean) -> Unit)? = null) {
         if (!canBeginConnect(state)) {
@@ -1785,15 +1795,19 @@ class WifiDirectManager(private val context: Context) : MeshTransport {
         // under either of them (see quiesceBeforeConnect's own doc for why
         // that string alone can't be trusted to make this distinction).
         quiesceBeforeConnect(skipStopDiscovery = false) {
+            // A24: ask for a 5 GHz group (video needs the throughput) when this radio supports it; if creating that group
+            // fails, issueCreateGroup's onFailure re-issues the SAME group on 2.4 GHz (hostBandFallback) — the band that
+            // always worked before (AUTO once picked 5220 MHz and nobody could join, so AUTO is never used here).
+            hostBandFallback = null
             val config = if (explicit) {
-                WifiP2pConfig.Builder()
-                    .setNetworkName(networkName!!)
-                    .setPassphrase(passphrase!!)
-                    // BUG (GROUP FORMS, NOBODY JOINS) FIX: AUTO picked 5220MHz on
-                    // this hardware — worse range for a mesh app and not
-                    // universally supported by every joiner's radio. 2.4GHz is.
-                    .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
-                    .build()
+                fun cfg(band: Int) = WifiP2pConfig.Builder().setNetworkName(networkName!!).setPassphrase(passphrase!!).setGroupOperatingBand(band).build()
+                val supports5 = try { (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).is5GHzBandSupported } catch (_: Exception) { false }
+                val first = BandPlan.first(supports5, forced24 = false)
+                Log.d("OFFTRACE", "P2P: host requesting band=$first (5GHz supported=$supports5)")
+                if (first == BandPlan.Band.GHZ_5) {
+                    hostBandFallback = cfg(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
+                    cfg(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
+                } else cfg(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
             } else null
             armConnectDeadline(peerTag)
             issueCreateGroup(config, connectPath, peerTag)

@@ -1822,6 +1822,8 @@ class OfflineMediaTransport(
     @Volatile private var cryptoLogAtMs = 0L
 
     private fun noteCryptoCost(nanos: Long, bytes: Int) {
+        // A24: smoothed ms/frame for the adaptive ladder's CPU budget
+        cryptoAvgMsEwma.updateAndGet { it * 0.95 + (nanos / 1e6) * 0.05 }
         cryptoNanos.addAndGet(nanos); cryptoFrames.incrementAndGet(); cryptoBytes.addAndGet(bytes.toLong())
         val now = System.currentTimeMillis()
         if (now - cryptoLogAtMs < 60_000L) return
@@ -2130,7 +2132,17 @@ class OfflineMediaTransport(
     private val LADDER_TIER1 = LadderTier(WIDTH_DEFAULT, HEIGHT_DEFAULT, FPS_DEFAULT, BITRATE_DEFAULT)
     private val LADDER_TIER2 = LadderTier(640, 360, 20, 700_000)
     private val LADDER_TIER3 = LadderTier(320, 240, 15, 300_000)
+    private val LADDER_540 = LadderTier(960, 540, 24, 1_200_000)
+    private val LADDER_360 = LadderTier(640, 360, 15, 500_000)
     @Volatile private var currentLadderTier: LadderTier? = null
+    // A24: adaptive (measured) ladder — see AdaptiveLadder. Lowers quality below whatever the participant count / thermal state
+    // says; never raises it above. AUDIO_ONLY suspends sending video frames (the encoder keeps draining).
+    private val adaptiveLadder = AdaptiveLadder()
+    @Volatile private var adaptiveTier: LadderTier? = null
+    @Volatile private var videoSendSuspended = false
+    @Volatile private var lastLadderParticipantCount = 0
+    private val cryptoAvgMsEwma = java.util.concurrent.atomic.AtomicReference(0.0)
+    @Volatile private var lastAdaptiveEvalMs = 0L
     // OCP PHASE 5.4: see applyResolutionLadder's doc.
     @Volatile private var thermalForcedTier: LadderTier? = null
 
@@ -2239,6 +2251,9 @@ class OfflineMediaTransport(
     // per-device hardware property, not a GO-specific concept like STEP 3's
     // audio mixing. See probeMaxAvcDecoderInstances/evaluateTileBudget.
     private var tileBudget = TILE_BUDGET_MIN
+    @Volatile private var lastThermalStatus = 0
+    /** A24: simultaneous decoded tiles = the device decoder budget, capped by [TileCap.HARD_MAX] and by thermal state. */
+    private fun effectiveTileBudget(): Int = TileCap.effective(tileBudget, lastThermalStatus)
     // OCP PHASE 0.1: cached from initTileBudget's one-time probe — the CAP
     // line reuses these rather than re-querying MediaCodecList per call.
     private var probedDecoderCount = DECODER_PROBE_FALLBACK
@@ -5616,8 +5631,7 @@ class OfflineMediaTransport(
                     // "everyone" (see PeerLink.videoSubscriptionLow's doc);
                     // this is an opt-in-only stream with no legacy default
                     // to preserve, so the safe default is "send nothing."
-                    val subLow = link.videoSubscriptionLow
-                    if (subLow == null || header.srcId !in subLow) return@forEach
+                    if (!VideoForward.low(link.videoSubscriptionLow, link.supportsSimulcast, header.srcId)) return@forEach
                 }
                 link.enqueue(lowFrame)
             }
@@ -5637,10 +5651,7 @@ class OfflineMediaTransport(
         // "everyone" — see PeerLink.videoSubscription's doc.
         routingTable.allExcept(fromLink.nodeId).forEach { link ->
             if (suppressDownward && link.nodeId != parentNodeId) return@forEach
-            if (header.type == TYPE_FRAME) {
-                val sub = link.videoSubscription
-                if (sub != null && header.srcId !in sub) return@forEach
-            }
+            if (header.type == TYPE_FRAME && !VideoForward.high(link.videoSubscription, header.srcId)) return@forEach
             link.enqueue(if (tsFrame != null && link.supportsFrameAge) tsFrame else legacyFrame)
         }
     }
@@ -6486,7 +6497,11 @@ class OfflineMediaTransport(
      *  1:1 calls included (ladderTierFor(0) resolves to LADDER_TIER1,
      *  exactly restoring a 1:1 call's untouched default). */
     private fun applyResolutionLadder(participantCount: Int) {
-        val tier = thermalForcedTier ?: ladderTierFor(participantCount)
+        lastLadderParticipantCount = participantCount
+        val base = thermalForcedTier ?: ladderTierFor(participantCount)
+        val adaptive = adaptiveTier
+        // A24: the measured level can only LOWER quality below the participant/thermal tier.
+        val tier = if (adaptive != null && adaptive.width * adaptive.height * adaptive.fps < base.width * base.height * base.fps) adaptive else base
         if (tier === currentLadderTier) return
         currentLadderTier = tier
         WIDTH = tier.width
@@ -6495,6 +6510,27 @@ class OfflineMediaTransport(
         BITRATE = tier.bitrate
         Log.d("OFFTRACE", "SCALE: participants=$participantCount videoBudget=$tileBudget ladder=${tier.width}x${tier.height}@${tier.fps}")
         if (encoder != null) reconfigureEncoderForLadderChange()
+    }
+
+    /** A24: ~1 Hz. Feeds the adaptive ladder with this device's worst link (RTT, oldest queued video frame) and its media crypto cost. */
+    private fun evaluateAdaptiveLadder() {
+        val now = System.currentTimeMillis()
+        if (now - lastAdaptiveEvalMs < 1_000L) return
+        lastAdaptiveEvalMs = now
+        if (encoder == null && !videoSendSuspended) return                  // nothing of ours is being sent: nothing to adapt
+        val links = routingTable.all()
+        val rtt = links.mapNotNull { rttToUplinkByNode[it.nodeId] }.maxOrNull() ?: rttToOwnUplinkMs
+        val age = links.maxOfOrNull { it.videoQueueAgeMs() } ?: 0L
+        val before = adaptiveLadder.level
+        val level = adaptiveLadder.update(AdaptiveLadder.Sample(rtt, age, cryptoAvgMsEwma.get()), now)
+        if (level == before) return
+        adaptiveTier = when (level) { AdaptiveLadder.Level.P720_30 -> null; AdaptiveLadder.Level.P540_24 -> LADDER_540
+            AdaptiveLadder.Level.P360_15, AdaptiveLadder.Level.AUDIO_ONLY -> LADDER_360 }
+        val suspend = !level.videoOn
+        Log.d("OFFTRACE", "SCALE: adaptive ladder $before -> $level rtt=${rtt}ms queueAge=${age}ms crypto=${"%.2f".format(cryptoAvgMsEwma.get())}ms")
+        if (videoSendSuspended && !suspend) requestKeyFrame()                // resuming: the receivers need a fresh IDR
+        videoSendSuspended = suspend
+        applyResolutionLadder(lastLadderParticipantCount)
     }
 
     /** Full stop/start of THIS device's own camera+encoder against the
@@ -6718,7 +6754,7 @@ class OfflineMediaTransport(
                             lastCsdOut = combined
                             log("MEDIA: sent codec config ${combined.size} bytes")
                         }
-                        writeFrame(videoDst(), TYPE_FRAME, bytes)
+                        if (!videoSendSuspended) writeFrame(videoDst(), TYPE_FRAME, bytes)   // A24: AUDIO_ONLY level
                         frameCount++
                         if (frameCount % 30 == 0) {
                             log("MEDIA: sent frame $frameCount bytes=${bytes.size}")
@@ -7433,6 +7469,7 @@ class OfflineMediaTransport(
      *  Audio/SOS are NEVER touched by any branch here — this function only
      *  ever calls into camera/encoder state. */
     private fun applyThermalStatus(status: Int) {
+        lastThermalStatus = status
         val statusStr = thermalStatusString(status)
         when {
             status >= PowerManager.THERMAL_STATUS_SEVERE -> {
@@ -7540,6 +7577,7 @@ class OfflineMediaTransport(
         val last = lastLatLogAtMs[link.nodeId] ?: 0L
         if (!shouldLogLatNow(last, now)) return
         lastLatLogAtMs[link.nodeId] = now
+        evaluateAdaptiveLadder()
         val rtt = rttToUplinkByNode[link.nodeId]
             ?: (if (link.nodeId == uplinkNodeId()) rttToOwnUplinkMs else null)
             ?: -1L
@@ -7631,7 +7669,7 @@ class OfflineMediaTransport(
         val simulcastActive = gc.participants.size > SIMULCAST_PARTICIPANT_THRESHOLD
         val pin = pinnedTilePeer
 
-        if (camOnPeers.size <= tileBudget) {
+        if (camOnPeers.size <= effectiveTileBudget()) {
             // Under budget — nothing excluded; clear any stale exclusion
             // markers left over from a participant count that has since dropped.
             if (tileBudgetExcluded.isNotEmpty()) {
@@ -7654,14 +7692,14 @@ class OfflineMediaTransport(
                 .thenByDescending { lastSpokeAtMs[it] ?: 0L }
                 .thenBy { joinSequence[it] ?: Int.MAX_VALUE }
         )
-        val want = ranked.take(tileBudget).toSet()
+        val want = ranked.take(effectiveTileBudget()).toSet()
         // PHASE 8 TRACK C2: over budget — subscribe to exactly the ranked set
         // this device actually intends to decode, regardless of whether a
         // decoder swap physically executes this tick (the hysteresis/surface-
         // readiness checks below only gate the local codec swap, not what
         // this device is willing to receive). OCP PHASE 5.1: split within
         // that same decoded set by layer — see above.
-        val (wantHigh, wantLow) = splitHighLow(ranked.take(tileBudget), pin, gc.activeSpeakerId, simulcastActive)
+        val (wantHigh, wantLow) = splitHighLow(ranked.take(effectiveTileBudget()), pin, gc.activeSpeakerId, simulcastActive)
         maybeSendVideoSubscription(wantHigh, wantLow)
 
         val newlyExcluded = camOnPeers.filter { it !in want && it !in tileBudgetExcluded }
@@ -7720,11 +7758,33 @@ class OfflineMediaTransport(
      *  live TYPE_FRAME arrival path (this function's other call site) doesn't
      *  need this — that path is already about to feed the very frame that
      *  triggered the configure. */
-    private fun configureGroupDecoder(srcId: Long, csd: ByteArray, requestKeyframeAfter: Boolean = false) {
-        val surface = groupTileSurfaces[srcId] ?: run {
-            logW("OFFTRACE: MEDIA: no tile surface yet for ${MeshFrame.hex(srcId)} — dropping csd")
+    private val noSurfaceLogged = ConcurrentHashMap.newKeySet<Long>()
+
+    /** A24: a failed configure (e.g. a stale Surface or a hardware decoder still being released from the previous call) is retried
+     *  with backoff — 200 ms, 400, 800, 1600, 3200 — each time asking for a keyframe once it works. */
+    private fun scheduleGroupDecoderRetry(srcId: Long, csd: ByteArray, attempt: Int) {
+        val delay = DecoderRetry.delayMs(attempt) ?: run {
+            logE("OFFTRACE: MEDIA: group decoder for ${MeshFrame.hex(srcId)} gave up after ${DecoderRetry.MAX_ATTEMPTS} configure attempts")
             return
         }
+        mainHandler.postDelayed({
+            if (!running.get() || groupDecoders.containsKey(srcId)) return@postDelayed
+            val gc = groupCall
+            if (gc == null || srcId !in gc.participants) return@postDelayed
+            Log.d("OFFTRACE", "MEDIA: retrying decoder configure for ${MeshFrame.hex(srcId)} attempt=${attempt + 1} after ${delay}ms")
+            configureGroupDecoder(srcId, csd, requestKeyframeAfter = true, attempt = attempt + 1)
+            if (groupDecoders.containsKey(srcId)) { groupPendingCsd.remove(srcId); groupDecoderReady[srcId] = true }
+        }, delay)
+    }
+
+    private fun configureGroupDecoder(srcId: Long, csd: ByteArray, requestKeyframeAfter: Boolean = false, attempt: Int = 0) {
+        val surface = groupTileSurfaces[srcId] ?: run {
+            // A24: ONE line per sender until a surface shows up (this used to log once per video frame). The csd is NOT dropped:
+            // it stays in groupPendingCsd/groupCsdCache and setGroupTileSurface replays it (with a keyframe request) at surfaceCreated.
+            if (noSurfaceLogged.add(srcId)) logW("OFFTRACE: MEDIA: no tile surface yet for ${MeshFrame.hex(srcId)} — csd kept, will replay when it appears")
+            return
+        }
+        noSurfaceLogged.remove(srcId)
         // A1.6: a Surface that is not valid (yet, or any more) makes configure() throw and used to leak the
         // freshly created codec. Skip instead: the csd stays in groupPendingCsd and setGroupTileSurface
         // (called from the tile's surfaceCreated) retries the configure once a valid Surface exists.
@@ -7763,6 +7823,7 @@ class OfflineMediaTransport(
                 // degraded; nothing else about the call is touched (not
                 // groupCall.participants, not any other peer's state).
                 markGroupPeerDegraded(srcId, "configure_failed")
+                scheduleGroupDecoderRetry(srcId, csd, attempt)
             }
         }
         if (configured && requestKeyframeAfter) {
