@@ -134,8 +134,7 @@ class OnlineMessaging private constructor(context: Context) {
                         OnlineMsg.State.DELIVERED, false, null))) bump()
             }
             OnlineMsg.Kind.RECEIPT -> OnlineMsg.receiptFrom(opened.plaintext)?.let { (msgId, state) ->
-                val m = store.get(msgId)
-                if (state == "read" && m != null && m.outgoing && m.thread == opened.from) store.advance(msgId, OnlineMsg.State.READ)
+                if (state == "read") store.markReadThrough(opened.from, msgId)
             }
             OnlineMsg.Kind.FILE -> OnlineMsg.fileFrom(opened.plaintext)?.let { f ->
                 store.attachmentFile(opened.id).writeBytes(f.data)

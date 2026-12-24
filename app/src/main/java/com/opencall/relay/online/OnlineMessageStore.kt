@@ -45,6 +45,11 @@ class OnlineMessageStore private constructor(context: Context) {
     }
 
     fun advance(id: String, to: OnlineMsg.State) = update(id) { it.copy(state = OnlineMsg.advance(it.state, to)) }
+    /** A18: a "read" receipt for [refId] marks that message and every earlier one I sent in [thread] as READ (never a downgrade). */
+    fun markReadThrough(thread: String, refId: String) {
+        val ids = synchronized(lock) { idsReadThrough(items, thread, refId) }
+        ids.forEach { advance(it, OnlineMsg.State.READ) }
+    }
     fun markRead(id: String) = update(id) { it.copy(read = true) }
     fun dropWire(id: String) = update(id) { it.copy(wire = null) }
 
@@ -112,6 +117,15 @@ class OnlineMessageStore private constructor(context: Context) {
 
     companion object {
         private const val MAX = 500
+        /** Outgoing messages in [thread] up to and including [refId] (by time, ties by insertion order). Empty if [refId] is not mine/in the thread. */
+        fun idsReadThrough(items: List<Msg>, thread: String, refId: String): List<String> {
+            val refIdx = items.indexOfFirst { it.id == refId && it.outgoing && it.thread == thread }
+            if (refIdx < 0) return emptyList()
+            val ref = items[refIdx]
+            return items.withIndex().filter { (i, x) ->
+                x.outgoing && x.thread == thread && (x.tsSec < ref.tsSec || (x.tsSec == ref.tsSec && i <= refIdx))
+            }.map { it.value.id }
+        }
         @Volatile private var instance: OnlineMessageStore? = null
         fun get(context: Context): OnlineMessageStore =
             instance ?: synchronized(this) { instance ?: OnlineMessageStore(context.applicationContext).also { instance = it } }
