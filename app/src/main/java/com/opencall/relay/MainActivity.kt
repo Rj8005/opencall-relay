@@ -170,6 +170,7 @@ class MainActivity : AppCompatActivity() {
         onboardingFlow = OnboardingFlow(this, binding.screenSetup) {
             showTab(OnboardingFlow.landingTabAfterOnboarding())
             showScreen("dashboard")
+            com.opencall.relay.onboarding.PermissionRationale.run(this) { }   // L2: rationale screens, then the battery prompt
         }
         onboardingFlow.start()
 

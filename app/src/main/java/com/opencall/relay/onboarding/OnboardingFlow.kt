@@ -63,12 +63,13 @@ class OnboardingFlow(
         const val SCREEN2_ROW2 = "Off the grid — call people nearby with no signal, no SIM, no internet"
         const val SCREEN2_ROW3 = "Emergency SOS — a signed alert that carries across devices"
         const val SCREEN3_LABEL = "What should people see when you call?"
+        const val OFFLINE_MODE_LABEL = "Offline mode \u00B7 no account needed"
         const val NEXT_LABEL = "Next"
         const val START_LABEL = "Start"
         val ONBOARDING_STRINGS = listOf(
             SKIP_LABEL, SCREEN1_HEADLINE, SCREEN1_SUBTITLE,
             SCREEN2_ROW1, SCREEN2_ROW2, SCREEN2_ROW3,
-            SCREEN3_LABEL, NEXT_LABEL, START_LABEL
+            SCREEN3_LABEL, NEXT_LABEL, START_LABEL, OFFLINE_MODE_LABEL, com.opencall.relay.LegalLinks.FIRST_RUN_NOTICE
         )
 
         /** Pure decision core of [goToPage]'s button-label switch — the
@@ -302,6 +303,18 @@ class OnboardingFlow(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
         }
+        col.addView(TextView(activity).apply {
+            text = OFFLINE_MODE_LABEL                                       // L2: no account is needed to use the app
+            textSize = 13f
+            setTextColor(colorOf(R.color.accent_blue))
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        col.addView(TextView(activity).apply {
+            text = com.opencall.relay.LegalLinks.FIRST_RUN_NOTICE            // Q7: one-line privacy notice
+            textSize = 13f
+            setTextColor(colorOf(R.color.text_secondary))
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
         col.addView(TextView(activity).apply {
             text = SCREEN3_LABEL
             textSize = 16f

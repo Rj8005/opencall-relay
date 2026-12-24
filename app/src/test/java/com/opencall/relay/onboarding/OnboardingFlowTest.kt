@@ -103,7 +103,7 @@ class OnboardingFlowTest {
     fun `onboarding strings list is not accidentally empty`() {
         // A trivially-passing empty list would make the test above
         // meaningless — pin the exact count of screens' worth of copy.
-        assertEquals(9, OnboardingFlow.ONBOARDING_STRINGS.size)
+        assertEquals(11, OnboardingFlow.ONBOARDING_STRINGS.size)
     }
 
     @Test
