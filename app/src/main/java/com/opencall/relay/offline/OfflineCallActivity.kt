@@ -722,6 +722,7 @@ class OfflineCallActivity : AppCompatActivity() {
     // ── OFFLINE UI: party ring home screen + phrase grid + safety shell ─────
     private lateinit var partyRingView: PartyRingView
     private lateinit var slideToSosView: SlideToSosView
+    private var sosArmedAtMs = 0L                                  // B1
     private lateinit var phraseGrid: GridLayout
     private lateinit var carryChip: TextView
     // Signal Deck (diagnostic follow-up): nightModeButton DELETED — replaced
@@ -3111,6 +3112,7 @@ class OfflineCallActivity : AppCompatActivity() {
     private fun armGroupAlert() {
         mediaTransport?.startSos(null)
         sosActive = true
+        sosArmedAtMs = System.currentTimeMillis()
         updateSosButtonUi()
         sosButton.isEnabled = true
     }
@@ -7106,8 +7108,11 @@ class OfflineCallActivity : AppCompatActivity() {
             val progress = mediaTransport?.sosAckProgress()
             val k = if (seenBy >= 0) seenBy else progress?.first ?: 0
             val n = if (total >= 0) total else progress?.second ?: 0
-            sosButton.text = if (k > 0) "Group Alert active — seen by $k/$n (tap to cancel)" // TOPO 1.3: sentence case
-                else "Group Alert active — not yet seen by anyone (tap to cancel)"
+            // B1: three states from the existing ack count + time since arming (no new protocol)
+            val uiState = SosUiState.of(k, System.currentTimeMillis() - sosArmedAtMs)
+            sosButton.text = SosUiState.text(uiState)
+            sosButton.contentDescription = SosUiState.description(uiState)
+            if (uiState == SosUiState.State.Sending) sosButton.postDelayed({ if (sosActive) updateSosButtonUi() }, SosUiState.SENDING_WINDOW_MS + 100)
             // PHASE 1.5/TOPO 1.4: an active SOS keeps full-intensity danger
             // regardless of night mode — RED is already the night-safe
             // colour this whole palette is built around, and this is the
@@ -7118,6 +7123,7 @@ class OfflineCallActivity : AppCompatActivity() {
             sosButton.setTextColor(TopoPalette.onAccent(currentTopoMode()))
         } else {
             sosButton.text = "Group Alert"
+            sosButton.contentDescription = "Group Alert. Not active."
             // PHASE 1.5 (report F7 gap): was always Color.DKGRAY/Color.WHITE,
             // never consulting nightModeEnabled — now routed through
             // TopoPalette like every other surface setNightMode reaches.
