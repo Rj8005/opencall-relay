@@ -191,6 +191,10 @@ class MeshBleBeacon private constructor(context: Context) {
         private const val RSSI_SMOOTH_WINDOW = 5
         private const val RSSI_TREND_THRESHOLD_DBM = 3
         private const val APPLE_COMPANY_ID = 0x004C // required by the iBeacon spec, even from non-Apple devices
+        /** iBeacon/Eddystone carry the node id in formats any scanner app reads, so they stay behind BLE_LINK_HOST. */
+        fun rotationFormats(extraFormats: Boolean): Array<Format> =
+            if (extraFormats) Format.values() else arrayOf(Format.OCP_NATIVE)
+
         private const val EDDYSTONE_SERVICE_UUID = 0xFEAA
         // Fixed "namespace" bytes so every OpenCall Eddystone frame is
         // recognizably from this app family — first 10 bytes of a constant
@@ -437,7 +441,8 @@ class MeshBleBeacon private constructor(context: Context) {
 
     private fun startRotation() {
         rotateRunnable?.let { mainHandler.removeCallbacks(it) }
-        val formats = Format.values()
+        val formats = rotationFormats(com.opencall.relay.BuildConfig.BLE_LINK_HOST)
+        if (formats.size < 2) return
         val runnable = object : Runnable {
             override fun run() {
                 if (!running || !sosActive || !canAdvertise) return

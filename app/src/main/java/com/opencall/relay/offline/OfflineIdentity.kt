@@ -190,15 +190,17 @@ object OfflineIdentity {
      *  an empty name. */
     fun validateDisplayName(raw: String): String? = sanitizeDisplayName(raw).ifBlank { null }
 
-    /** Persisted display name, defaulting to (a sanitized) [android.os.Build.MODEL]
+    /** What others see until the user picks a name. Never the phone model, which identifies the device. */
+    const val DEFAULT_DISPLAY_NAME = "OpenCall user"
+
+    /** Persisted display name, defaulting to [DEFAULT_DISPLAY_NAME]
      *  ONLY on first call ever — every call after that returns whatever was last
      *  saved, even across a device-name change, an OS update, etc. */
     fun displayName(context: Context): String {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.getString(PREF_DISPLAY_NAME, null)?.let { return it }
-        val default = validateDisplayName(android.os.Build.MODEL ?: "Phone") ?: "Phone"
-        prefs.edit().putString(PREF_DISPLAY_NAME, default).apply()
-        return default
+        prefs.edit().putString(PREF_DISPLAY_NAME, DEFAULT_DISPLAY_NAME).apply()
+        return DEFAULT_DISPLAY_NAME
     }
 
     /** Validates + persists [raw] as the new display name. Returns the name
