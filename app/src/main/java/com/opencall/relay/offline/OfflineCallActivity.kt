@@ -425,7 +425,7 @@ class OfflineCallActivity : AppCompatActivity() {
                 QrInvitePayload(version, nodeId, pubkeyB64, name, groupId, ss, pw, json.optInt("ep", 0), json.optString("gk", "").ifEmpty { null })
             }
         } catch (e: Exception) {
-            Log.w("OFFTRACE", "QR: decode failed reason=${e.javaClass.simpleName}:${e.message}")
+            Log.w("OFFTRACE", "QR: decode failed reason=${e.javaClass.simpleName}")
             null
         }
 
@@ -2131,7 +2131,7 @@ class OfflineCallActivity : AppCompatActivity() {
                 errorText.text = msg
                 errorText.visibility = View.VISIBLE
                 statusText.text = "Wi-Fi Direct error"
-                Log.e("OFFTRACE", "fatal: $msg")
+                Log.e("OFFTRACE", com.opencall.relay.LogSanitizer.redact("fatal: $msg"))
             }
         }
         // LEAK (PART 1.3): no interface concept for "live group client list"
@@ -4962,7 +4962,7 @@ class OfflineCallActivity : AppCompatActivity() {
             val selfCertOk = pubkeyBytes.size == 32 && MeshSigner.deriveNodeId(pubkeyBytes) == nodeId
             Log.d("OFFTRACE", "QR: gate=pubkey_self_certification passed=$selfCertOk reason=${if (selfCertOk) "ok" else "nodeId_pubkey_mismatch"}")
             if (!selfCertOk) {
-                Log.w("OFFTRACE", "QR: scan REJECTED ${MeshFrame.hex(nodeId)} — nodeId does not match pubkey")
+                Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("QR: scan REJECTED ${MeshFrame.hex(nodeId)} — nodeId does not match pubkey"))
                 Toast.makeText(this, "This QR code's identity doesn't check out — not scanning it", Toast.LENGTH_LONG).show()
                 return
             }
@@ -4970,7 +4970,7 @@ class OfflineCallActivity : AppCompatActivity() {
             val impersonation = trustOutcome is PeerTrustStore.TrustOutcome.ImpersonationRefused
             Log.d("OFFTRACE", "QR: gate=peer_trust_store passed=${!impersonation} reason=${if (impersonation) "impersonation_refused" else "ok"}")
             if (impersonation) {
-                Log.w("OFFTRACE", "QR: scan REJECTED ${MeshFrame.hex(nodeId)} — pubkey differs from a previously VERIFIED scan (impersonation)")
+                Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("QR: scan REJECTED ${MeshFrame.hex(nodeId)} — pubkey differs from a previously VERIFIED scan (impersonation)"))
                 AlertDialog.Builder(this)
                     .setTitle("⚠ Possible impersonation")
                     .setMessage("$name's QR code no longer matches the identity you verified for them before. Refusing to link — if this is really $name, re-verify in person.")
@@ -6588,7 +6588,7 @@ class OfflineCallActivity : AppCompatActivity() {
         try {
             onConnectionChangedInternal(info)
         } catch (e: Exception) {
-            Log.e("OFFTRACE", "FATAL onConnectionChanged: ${e.javaClass.simpleName}: ${e.message}", e)
+            Log.e("OFFTRACE", "FATAL onConnectionChanged: ${e.javaClass.simpleName}")
             errorText.text = "Internal error: ${e.javaClass.simpleName}: ${e.message}"
             errorText.visibility = View.VISIBLE
         }

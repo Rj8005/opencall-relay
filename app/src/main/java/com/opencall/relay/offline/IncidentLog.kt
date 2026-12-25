@@ -107,9 +107,9 @@ class IncidentLog private constructor(context: Context) {
                     }
                     events.add(Event(json.getLong("atMs"), type, json.getString("nodeId"), extra))
                 } catch (e: JSONException) {
-                    Log.w("OFFTRACE", "INCIDENT: skipping malformed log line: ${e.message}")
+                    Log.w("OFFTRACE", "INCIDENT: skipping malformed log line: ${e.javaClass.simpleName}")
                 } catch (e: IllegalArgumentException) {
-                    Log.w("OFFTRACE", "INCIDENT: skipping log line with unknown type: ${e.message}")
+                    Log.w("OFFTRACE", "INCIDENT: skipping log line with unknown type: ${e.javaClass.simpleName}")
                 }
             }
         }

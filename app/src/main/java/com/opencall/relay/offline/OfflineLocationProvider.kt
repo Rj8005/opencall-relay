@@ -227,7 +227,7 @@ class OfflineLocationProvider private constructor(context: Context) {
         } catch (e: SecurityException) {
             Log.w("OFFTRACE", "GPS: no fix — reason=security_exception:${e.message}")
         } catch (e: Exception) {
-            Log.w("OFFTRACE", "GPS: no fix — reason=start_failed:${e.javaClass.simpleName}:${e.message}")
+            Log.w("OFFTRACE", "GPS: no fix — reason=start_failed:${e.javaClass.simpleName}")
         }
     }
 

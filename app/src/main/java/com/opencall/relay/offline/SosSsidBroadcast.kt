@@ -229,7 +229,7 @@ class SosSsidBroadcast private constructor(context: Context) {
                         Log.d("OFFTRACE", "SSID: setDeviceName(\"$name\") succeeded")
                     }
                     override fun onFailure(reason: Int) {
-                        Log.w("OFFTRACE", "SSID: setDeviceName(\"$name\") failed reason=$reason")
+                        Log.w("OFFTRACE", "SSID: setDeviceName failed reason=$reason")
                     }
                 }
             )

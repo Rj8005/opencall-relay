@@ -58,7 +58,7 @@ class AttachmentStore private constructor(context: Context) {
             prune()
             true
         } catch (e: Exception) {
-            Log.w("OFFTRACE", "ATTACH: write failed msgId=$msgId: ${e.javaClass.simpleName}:${e.message}")
+            Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("ATTACH: write failed msgId=$msgId: ${e.javaClass.simpleName}"))
             false
         }
     }
@@ -97,7 +97,7 @@ class AttachmentStore private constructor(context: Context) {
         return try {
             f.readBytes()
         } catch (e: Exception) {
-            Log.w("OFFTRACE", "ATTACH: read failed msgId=$msgId: ${e.javaClass.simpleName}:${e.message}")
+            Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("ATTACH: read failed msgId=$msgId: ${e.javaClass.simpleName}"))
             null
         }
     }

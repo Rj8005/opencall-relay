@@ -282,7 +282,7 @@ class MeshLedger private constructor(context: Context) {
     // to explain why. Same guard as RoutingTable's PeerLink writer thread.
     private val ioThread = HandlerThread("MeshLedgerIO").apply {
         setUncaughtExceptionHandler { thread, e ->
-            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}: ${e.message} - ${Log.getStackTraceString(e)}")
+            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}")
         }
         start()
     }
@@ -760,7 +760,7 @@ class MeshLedger private constructor(context: Context) {
                 tracks[nodeId] = track
                 loaded++
             } catch (e: Exception) {
-                Log.w("OFFTRACE", "LEDGER: discarding malformed file ${file.name}: ${e.message}")
+                Log.w("OFFTRACE", "LEDGER: discarding malformed file ${file.name}: ${e.javaClass.simpleName}")
             }
         }
         Log.d("OFFTRACE", "LEDGER: loaded $loaded track(s) from disk")

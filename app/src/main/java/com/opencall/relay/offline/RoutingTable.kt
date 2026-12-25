@@ -302,7 +302,7 @@ class PeerLink(
         // whole process. Same guard OfflineMediaTransport applies to every
         // media thread it creates.
         t.setUncaughtExceptionHandler { thread, e ->
-            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}: ${e.message} - ${Log.getStackTraceString(e)}")
+            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}")
         }
         writerThread = t
         t.start()

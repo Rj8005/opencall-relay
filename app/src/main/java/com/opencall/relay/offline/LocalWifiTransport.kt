@@ -265,7 +265,7 @@ class LocalWifiTransport(private val context: Context) : MeshTransport {
         // failures.
         manager.resolveService(service, object : NsdManager.ResolveListener {
             override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w("OFFTRACE", "XPORT[$id]: resolve failed name=${serviceInfo.serviceName} err=$errorCode")
+                Log.w("OFFTRACE", "XPORT[$id]: resolve failed err=$errorCode")
             }
 
             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
@@ -417,7 +417,7 @@ class LocalWifiTransport(private val context: Context) : MeshTransport {
                 onSocketEstablished?.invoke(socket, true)
                 onOutcome(true)
             } catch (e: Exception) {
-                Log.w("OFFTRACE", "XPORT[$id]: invite connect failed host=$host port=$port: ${e.message}")
+                Log.w("OFFTRACE", "XPORT[$id]: invite connect failed: ${e.javaClass.simpleName}")
                 onOutcome(false)
             }
         }, "LocalWifiInvite").start()

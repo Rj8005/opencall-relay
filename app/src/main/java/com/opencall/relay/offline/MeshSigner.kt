@@ -272,7 +272,7 @@ class MeshSigner(
     // RoutingTable's PeerLink writer thread.
     private val ioThread = HandlerThread("MeshSignerIO").apply {
         setUncaughtExceptionHandler { thread, e ->
-            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}: ${e.message} - ${Log.getStackTraceString(e)}")
+            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}")
         }
         start()
     }
@@ -387,7 +387,7 @@ class MeshSigner(
                 VerifyResult.Queued
             }
             SeenSignatureCache.Admit.BAD_SIGNATURE -> {
-                Log.w("OFFTRACE", "SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature")
+                Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature"))
                 VerifyResult.Reject
             }
         }
@@ -450,7 +450,7 @@ class MeshSigner(
                 CarriedVerifyResult.Queued
             }
             SeenSignatureCache.Admit.BAD_SIGNATURE -> {
-                Log.w("OFFTRACE", "SIG: carried verify FAILED type=$innerType from=${MeshFrame.hex(originId)} reason=bad_signature")
+                Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("SIG: carried verify FAILED type=$innerType from=${MeshFrame.hex(originId)} reason=bad_signature"))
                 CarriedVerifyResult.Reject
             }
         }
@@ -538,7 +538,7 @@ class MeshSigner(
                     return null
                 }
                 else -> {
-                    Log.w("OFFTRACE", "SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature")
+                    Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("SIG: verify FAILED type=${header.type} from=${MeshFrame.hex(header.srcId)} reason=bad_signature"))
                     return null
                 }
             }
@@ -635,7 +635,7 @@ class MeshSigner(
             decodePubkeysJson(pubkeyFile.readText(Charsets.UTF_8))
                 .filter { (nodeId, pubkey) -> pubkey.size == 32 && deriveNodeId(pubkey) == nodeId }
         } catch (e: Exception) {
-            Log.w("OFFTRACE", "SIG: pubkey file discarded (malformed): ${e.message}")
+            Log.w("OFFTRACE", "SIG: pubkey file discarded (malformed): ${e.javaClass.simpleName}")
             emptyMap()
         }
     }

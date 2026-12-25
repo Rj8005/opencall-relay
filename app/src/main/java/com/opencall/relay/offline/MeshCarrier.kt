@@ -211,7 +211,7 @@ class MeshCarrier private constructor(context: Context) {
     // RoutingTable's PeerLink writer thread.
     private val ioThread = HandlerThread("MeshCarrierIO").apply {
         setUncaughtExceptionHandler { thread, e ->
-            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}: ${e.message} - ${Log.getStackTraceString(e)}")
+            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}")
         }
         start()
     }
@@ -556,7 +556,7 @@ class MeshCarrier private constructor(context: Context) {
                 queue[msgId] = q
                 loaded++
             } catch (e: Exception) {
-                Log.w("OFFTRACE", "CARRY: discarding malformed queue file ${file.name}: ${e.message}")
+                Log.w("OFFTRACE", "CARRY: discarding malformed queue file ${file.name}: ${e.javaClass.simpleName}")
             }
         }
         pruneExpiredAndOverHop()

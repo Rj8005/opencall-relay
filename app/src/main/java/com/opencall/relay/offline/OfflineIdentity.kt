@@ -344,7 +344,7 @@ object OfflineIdentity {
         }
 
         if (oldNodeIdHex != null) {
-            Log.w("OFFTRACE", "ID: NEW KEYPAIR GENERATED — nodeId changed from $oldNodeIdHex to ${hex(nodeId)}")
+            Log.w("OFFTRACE", "ID: NEW KEYPAIR GENERATED — nodeId changed")
         } else {
             Log.d("OFFTRACE", "ID: keypair loaded nodeId=${hex(nodeId)} keystore=true")
         }

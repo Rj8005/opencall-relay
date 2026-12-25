@@ -141,7 +141,7 @@ object PeerTrustStore {
             try {
                 decodeTrustJson(f.readText(Charsets.UTF_8))
             } catch (e: Exception) {
-                Log.w("OFFTRACE", "TRUST: file discarded (malformed): ${e.message}")
+                Log.w("OFFTRACE", "TRUST: file discarded (malformed): ${e.javaClass.simpleName}")
                 emptyMap()
             }
         } else emptyMap()

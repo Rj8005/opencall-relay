@@ -185,7 +185,7 @@ class LocalSignaling(
                             else -> mainHandler.post { onMessage?.invoke(json) }
                         }
                     } catch (e: Exception) {
-                        Log.e(TAG, "bad json line: ${e.message}")
+                        Log.e(TAG, "bad json line: ${e.javaClass.simpleName}")
                     }
                 }
                 if (running.get()) postError("connection closed by peer")
@@ -249,7 +249,7 @@ class LocalSignaling(
                     // Expected on close()/interrupt — this really does mean stop.
                     return@Thread
                 } catch (e: Exception) {
-                    Log.e("OFFTRACE", "signaling: keepalive loop caught ${e.javaClass.simpleName}: ${e.message} - ${Log.getStackTraceString(e)}")
+                    Log.e("OFFTRACE", "signaling: keepalive loop caught ${e.javaClass.simpleName}")
                 }
             }
         }, "LocalSignalingKeepalive")
@@ -258,7 +258,7 @@ class LocalSignaling(
         // Error, not an Exception); the thread is already terminating by the
         // time this fires, so it can only log, not resume the loop.
         t.setUncaughtExceptionHandler { thread, e ->
-            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}: ${e.message} - ${Log.getStackTraceString(e)}")
+            Log.e("OFFTRACE", "CRASH-GUARD: ${thread.name} caught ${e.javaClass.simpleName}")
         }
         keepaliveThread = t
         t.start()

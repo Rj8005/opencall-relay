@@ -196,7 +196,7 @@ class MeshElection(
             // nodeId is asked to act (the lower one stands down on ITS side,
             // symmetrically, when it receives OUR heartbeat) — see class doc.
             if (localNodeId > header.srcId) {
-                Log.w("OFFTRACE", "ELECT: split-brain detected, other GO=${MeshFrame.hex(header.srcId)} — standing down (higher nodeId)")
+                Log.w("OFFTRACE", com.opencall.relay.LogSanitizer.redact("ELECT: split-brain detected, other GO=${MeshFrame.hex(header.srcId)} — standing down (higher nodeId)"))
                 mainHandler.post { onSplitBrainDetected(header.srcId) }
             }
             return
