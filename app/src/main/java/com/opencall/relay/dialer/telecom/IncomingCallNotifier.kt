@@ -46,7 +46,7 @@ object IncomingCallNotifier {
         ).apply {
             description = "Incoming phone calls"
             setBypassDnd(true)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
         }
         nm.createNotificationChannel(channel)
     }
@@ -70,7 +70,13 @@ object IncomingCallNotifier {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                com.opencall.relay.LockScreenRedaction.builder(context, CHANNEL_ID, R.mipmap.ic_launcher, com.opencall.relay.LockScreenRedaction.CALL_TITLE)
+                    .addAction(0, "Answer", actionPendingIntent(context, ACTION_ANSWER))
+                    .addAction(0, "Decline", actionPendingIntent(context, ACTION_REJECT))
+                    .build()
+            )
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .setContentIntent(fullScreenPendingIntent)
             .addAction(0, "Answer", actionPendingIntent(context, ACTION_ANSWER))
