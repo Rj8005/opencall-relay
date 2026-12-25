@@ -2,6 +2,7 @@ package com.opencall.relay.account
 
 import android.util.Log
 import okhttp3.MediaType.Companion.toMediaType
+import com.opencall.relay.online.AccountCrypto
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -29,6 +30,7 @@ import java.util.concurrent.TimeUnit
  * their local data.
  */
 object AccountDeletionClient {
+    // Called only when an online account file exists (see AccountDeletionText.needsServerCall).
 
     private const val ENDPOINT = "https://node.opencall.space/account/delete"
     private val client = OkHttpClient.Builder()
@@ -39,13 +41,17 @@ object AccountDeletionClient {
     /** Synchronous — callers run this off the main thread. Best-effort:
      *  returns whether the server confirmed deletion, but callers should
      *  proceed with the local wipe regardless (see class doc). */
-    fun requestDeletion(nodeIdHex: String, sipUsername: String?): Boolean {
+    fun requestDeletion(account: AccountCrypto.AccountKey, nodeIdHex: String, sipUsername: String?): Boolean {
         return try {
-            val body = JSONObject().apply {
+            val json = JSONObject().apply {
                 put("nodeId", nodeIdHex)
                 if (sipUsername != null) put("sipUsername", sipUsername)
-            }.toString().toRequestBody("application/json".toMediaType())
-            val request = Request.Builder().url(ENDPOINT).post(body).build()
+            }.toString()
+            // Same OCP-Sig scheme as every other ocp-node request; the signed bytes are exactly the body sent.
+            val request = Request.Builder().url(ENDPOINT)
+                .header("Authorization", AccountCrypto.authHeader(account, "POST", "/account/delete", json))
+                .post(json.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType()))
+                .build()
             client.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful -> true
@@ -57,7 +63,7 @@ object AccountDeletionClient {
                 }
             }
         } catch (e: Exception) {
-            Log.w("AccountDeletion", "requestDeletion: ${e.javaClass.simpleName}:${e.message}")
+            Log.w("AccountDeletion", "requestDeletion: ${e.javaClass.simpleName}")
             false
         }
     }

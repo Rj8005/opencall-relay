@@ -363,47 +363,47 @@ class SettingsActivity : AppCompatActivity() {
     /** Names EXACTLY what gets deleted, per that instruction — no vague
      *  "your account and data" wording. */
     private fun confirmDeleteAccount() {
-        val account = AccountStore.get(this)
-        val simLine = account.simNumber?.let { "\n  • Your SIM number on file ($it)" } ?: ""
-        val sipLine = account.sipUsername?.let { "\n  • Your international calling sign-in ($it)" } ?: ""
+        val username = com.opencall.relay.online.OnlineAccount.username(this)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Delete account?")
-            .setMessage(
-                "This permanently deletes, on this device and on OpenCall's server:\n" +
-                "  • Your mesh identity (device ${account.nodeIdHex}) — a new one is generated " +
-                "if you use OpenCall again, but it will not be the same identity your contacts know$simLine$sipLine\n" +
-                "  • Your display name and all local settings\n\n" +
-                "This cannot be undone."
-            )
-            .setPositiveButton("Delete account") { _, _ -> performAccountDeletion(account) }
+            .setMessage(com.opencall.relay.account.AccountDeletionText.confirmMessage(
+                com.opencall.relay.online.OnlineAccount.isSignedIn(this), username))
+            .setPositiveButton("Delete account") { _, _ -> performAccountDeletion() }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun performAccountDeletion(account: AccountStore.Account) {
+    private fun performAccountDeletion() {
+        if (!com.opencall.relay.account.AccountDeletionText.needsServerCall(com.opencall.relay.online.OnlineAccount.isSignedIn(this))) {
+            wipeAllLocalData()
+            return
+        }
+        val account = AccountStore.get(this)
         runOffMainThread(
-            work = { AccountDeletionClient.requestDeletion(account.nodeIdHex, account.sipUsername) },
+            work = {
+                val online = com.opencall.relay.online.OnlineAccount.get(applicationContext)
+                online != null && AccountDeletionClient.requestDeletion(online.key, account.nodeIdHex, account.sipUsername)
+            },
             onResult = { serverConfirmed ->
-                // PART 5.4: the local wipe happens regardless of the server
-                // result (see AccountDeletionClient's own doc) — an
-                // unreachable server must never trap a user into an
-                // account they can't actually delete on their own device.
-                if (!serverConfirmed) {
-                    android.widget.Toast.makeText(
-                        this, "Couldn't reach the server — deleting local data anyway", android.widget.Toast.LENGTH_LONG
-                    ).show()
-                }
-                stopService(Intent(this, OfflineCallService::class.java).apply { action = OfflineCallService.ACTION_STOP })
-                AccountStore.clearSipCredential(this)
-                AccountStore.clearSimNumber(this)
-                OfflineIdentity.resetIdentity(this)
-                getSharedPreferences("opencall", MODE_PRIVATE).edit().clear().apply()
-                startActivity(Intent(this, com.opencall.relay.MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra(com.opencall.relay.MainActivity.EXTRA_RESET_SETUP, true)
-                })
-                finish()
+                // The local wipe happens regardless of the server result, so an unreachable server
+                // never traps a user — but say so first, because the wipe also destroys the account key.
+                if (serverConfirmed) wipeAllLocalData()
+                else androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Server not reached")
+                    .setMessage("Your online account may still exist on the server. Data on this phone will be erased now.")
+                    .setCancelable(false)
+                    .setPositiveButton("Erase") { _, _ -> wipeAllLocalData() }
+                    .show()
             }
         )
+    }
+
+    /** Every file, preference, cache and Keystore key of this app; the system then ends the process. */
+    private fun wipeAllLocalData() {
+        stopService(Intent(this, OfflineCallService::class.java).apply { action = OfflineCallService.ACTION_STOP })
+        val cleared = getSystemService(android.app.ActivityManager::class.java).clearApplicationUserData()
+        if (!cleared) android.widget.Toast.makeText(
+            this, "Couldn't erase. Use Android Settings > Apps > OpenCall > Clear storage.", android.widget.Toast.LENGTH_LONG
+        ).show()
     }
 }

@@ -25,10 +25,13 @@ Camera, record audio, fine location, nearby Wi-Fi devices, Bluetooth (legacy, ad
 | Privacy and Terms pages | Opened in the external browser | When tapped |
 | Crash and non-fatal reports | Firebase | Only if Firebase keys are present (see above) |
 
-Native code makes **no** call to `node.opencall.space` or `signal.opencall.space` in the launch build: every such call site is guarded by `LaunchFlags` (directory, push, TURN, online session, gateway) and the SMS-invite button is hidden. The legacy `/account/delete` call exists only for an old SIP-style account. **VERIFY** by running the release APK with a packet capture.
+Native code makes **no** call to `node.opencall.space` or `signal.opencall.space` in the launch build: every such call site is guarded by `LaunchFlags` (directory, push, TURN, online session, gateway) and the SMS-invite button is hidden. `/account/delete` is called only when the phone holds an online account file (the launch build cannot create one), and the request is signed with that account's key (`OCP-Sig`). **VERIFY** that the server checks the signature. **VERIFY** by running the release APK with a packet capture.
 
 ## Stored on the phone only
 Display name, device identity keys (Keystore-wrapped), group keys, chat history, SOS seen-ids, trust store, contacts added by the user. Phone contacts and call log are read locally and never uploaded. **VERIFY**: the WebView page's own cookies/storage are controlled by opencall.space.
+
+## Deleting data
+Settings > Delete account erases all of the app's files, preferences, cache and Keystore keys (`ActivityManager.clearApplicationUserData`), then the app closes. If an online account exists, the server is asked to delete it first; the phone is erased even if the server cannot be reached.
 
 ## Not present
 No advertising SDK, no analytics SDK found in `app/build.gradle` dependencies (OkHttp, WebRTC, BouncyCastle, zxing, libphonenumber, Firebase messaging/crashlytics, AndroidX/Material).
