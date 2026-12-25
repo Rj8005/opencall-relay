@@ -1,21 +1,34 @@
-# OpenCall data safety (draft for the Play Console form)
+# OpenCall data safety — facts from the launch build (versionCode 4, versionName 3.1)
 
-Launch build: `ONLINE_IDENTITY`, `ONLINE_MESSAGING`, `PUSH`, `GATEWAY_TWIN` are **off** (ocp-node is not deployed). Rows marked *(flag off)* exist in the code but do not run in the launch build; list them only if a later build enables them.
+Source of each statement: the code, `app/build.gradle`, and the merged release manifest. Anything not provable from those is marked **VERIFY**.
 
-| Data | Collected? | Where it goes | Why | Optional? |
-|---|---|---|---|---|
-| Display name (chosen at first run) | yes | Stays on the phone; sent to nearby phones in the same mesh group (encrypted) | Show who is calling / chatting | Yes (default name) |
-| Device identity keys (Ed25519/X25519) | yes | Phone only (Android Keystore wrapped); the public key is shared with nearby peers | Sign and encrypt mesh traffic | No |
-| Microphone audio, camera video | in calls only | Streamed directly to the other phones in the call (end-to-end group encryption). Not stored, not sent to any server | Calls and PTT | Per call |
-| Chat messages, attachments, voice notes (offline mesh) | yes | Stored on the phone; sent to nearby peers (encrypted); store-and-forward carriers may hold encrypted copies | Messaging without internet | Yes |
-| Precise location | SOS only (and "find"/position features the user starts) | Sent to nearby peers inside a signed SOS alert; stored on the phone; never to a server | Emergency alert | Yes (only when SOS is used) |
-| Phone contacts / call log | read locally | Never uploaded | Dialer, caller names | Yes (permission) |
-| Phone number dialed (PSTN dialing, International tab) | when the user dials | `opencall.space` web app and its signal server (HTTPS) to place the call | Place a call to a phone number | Yes (feature use) |
-| IP address, request metadata | by connection | `opencall.space` (international tab, update check, privacy/terms pages) | Normal HTTPS | n/a |
-| App version check | yes, on launch | `https://opencall.space/app/version.json` (only the HTTP request; no identifier sent) | Tell the user a newer version exists | No (fails silently) |
-| Crash reports / non-fatal error codes | only if Firebase is configured in the build | Firebase Crashlytics: stack trace, device model, OS version, app version, fixed error codes. No names, numbers, message text, keys or node ids | Fix crashes | No |
-| Online account: username, public keys, push token, online messages, directory lookups *(flag off)* | not in the launch build | `node.opencall.space`, `signal.opencall.space` | Internet calls and messages | Yes |
+## Build configuration
+- Release `BuildConfig`: `DEBUG=false`, `ONLINE_IDENTITY=false`, `ONLINE_MESSAGING=false`, `PUSH=false`, `GATEWAY_TWIN=false`, `ADAPTIVE_LADDER=false`.
+- `android:allowBackup="false"`. Cleartext HTTP is disabled (`network_security_config.xml`). The merged manifest has no `debuggable` attribute (= false).
+- R8 strips `Log.v/d/i`. Remaining warning/error logs from the mesh transport are redacted (hex ids, quoted text); about 268 other direct `Log.w/e` calls are not.
 
-Security: mesh media and text are encrypted with a group key (ChaCha20-Poly1305) and signed per sender (Ed25519). Keys never leave the device unencrypted. No advertising SDKs, no analytics SDK, no data sold or shared for advertising.
+## Firebase
+- Libraries included: `firebase-messaging` and `firebase-crashlytics` (BoM 33.5.1). No `google-services` plugin and no Crashlytics Gradle plugin (no mapping upload).
+- Firebase is initialised only if `firebase.apiKey`, `firebase.appId` and `firebase.projectId` exist in the build machine's `local.properties`. On the machine this report was made on, **none of the four `firebase.*` keys are set**, so an APK built there has Crashlytics and push **off**. **VERIFY** the same on the machine that builds the store release.
+- With keys present, Crashlytics would collect stack traces, device model, OS and app version, and the non-fatal codes in `NonFatal.kt` (fixed code + exception class name only). It would also record fatal crashes. **VERIFY** automatic collection settings in the Firebase console.
+- Push registration is disabled by the `PUSH` flag regardless of keys; `com.google.android.c2dm.permission.RECEIVE` is in the manifest only because the library declares it.
 
-Deletion: uninstalling removes all local data. There is no server-side account in the launch build.
+## Permissions in the merged release manifest
+Camera, record audio, fine location, nearby Wi-Fi devices, Bluetooth (legacy, admin, advertise, scan, connect), Wi-Fi state/change, network state, internet, foreground service (camera, microphone, location, connected device, data sync, phone call), post notifications, full-screen intent, wake lock, vibrate, modify audio settings, request ignore battery optimizations, read/write call log, read contacts, read phone state, call phone, answer phone calls, manage own calls.
+
+## What leaves the phone in the launch build
+| Data | Destination | Trigger |
+|---|---|---|
+| Voice, video, chat, attachments, SOS (incl. position) | Nearby phones over Wi-Fi Direct/BLE only; group-encrypted and signed | Offline use |
+| HTTPS request for `https://opencall.space/app/version.json` (IP address, no identifier) | opencall.space | At most once per 12 h at app start |
+| WebView page `https://opencall.space/` (International tab) and anything that page loads, including dialed numbers for PSTN calls | opencall.space and whatever hosts it uses (**VERIFY**: signal server, telephony provider) | When the International tab is opened / a number is dialed |
+| Privacy and Terms pages | Opened in the external browser | When tapped |
+| Crash and non-fatal reports | Firebase | Only if Firebase keys are present (see above) |
+
+Native code makes **no** call to `node.opencall.space` or `signal.opencall.space` in the launch build: every such call site is guarded by `LaunchFlags` (directory, push, TURN, online session, gateway) and the SMS-invite button is hidden. The legacy `/account/delete` call exists only for an old SIP-style account. **VERIFY** by running the release APK with a packet capture.
+
+## Stored on the phone only
+Display name, device identity keys (Keystore-wrapped), group keys, chat history, SOS seen-ids, trust store, contacts added by the user. Phone contacts and call log are read locally and never uploaded. **VERIFY**: the WebView page's own cookies/storage are controlled by opencall.space.
+
+## Not present
+No advertising SDK, no analytics SDK found in `app/build.gradle` dependencies (OkHttp, WebRTC, BouncyCastle, zxing, libphonenumber, Firebase messaging/crashlytics, AndroidX/Material).
