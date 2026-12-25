@@ -1532,6 +1532,8 @@ class OfflineMediaTransport(
     // a real nodeId to dial/compare against without needing a second sentinel
     // meaning. Never set on the GO itself (it has no uplink to record).
     @Volatile private var goNodeId: Long? = null
+    /** Client only: node ids in the group owner's latest ROSTER. */
+    @Volatile private var rosterIds: Set<Long> = emptySet()
     private var linkTickerRunnable: Runnable? = null
 
     /** This device's stable mesh node id — first 8 bytes of SHA-256(Ed25519 public
@@ -3970,6 +3972,7 @@ class OfflineMediaTransport(
         bleRssiByNodePair.clear()
         lastLinkReportAtMs.clear()
         goNodeId = null
+        rosterIds = emptySet()
         rttToOwnUplinkMs = null
         resetTileBudgetState()
         synchronized(callLock) {
@@ -4803,6 +4806,13 @@ class OfflineMediaTransport(
                     }
                 }
             }
+            val known = rosterIds + localNodeId + listOfNotNull(goNodeId)
+            val interfaces = ListenerSourceFilter.localInterfaces()
+            val inSubnet = addresses.values.all { ListenerSourceFilter.allowed(it.address, interfaces, groupOwnerAddress) }
+            if (!ControlSource.assignmentValid(newTree.map { it.key to it.value }, known, TREE_ROOT_SENTINEL, inSubnet)) {
+                logW("MESH: ignored TREE_ASSIGN naming unknown peers or outside addresses")
+                return
+            }
             treeAssignedAddress.clear()
             treeAssignedAddress.putAll(addresses)
             applyTreeAssignment(genId, newTree)
@@ -5071,6 +5081,9 @@ class OfflineMediaTransport(
         return bos.toByteArray()
     }
 
+    private fun currentRosterIds(): Set<Long> =
+        if (isGroupOwner) routingTable.roster().map { it.nodeId }.toSet() else rosterIds
+
     private fun handleRosterFrame(payload: ByteArray) {
         if (isGroupOwner) return // the GO is authoritative; it never applies an inbound roster
         try {
@@ -5098,6 +5111,7 @@ class OfflineMediaTransport(
             }
             updateKnownNames(members)
             log("MESH: roster updated, ${members.size} member(s)")
+            rosterIds = members.map { it.nodeId }.toSet()
             applyRosterDiffForLostContact(members)
             mainHandler.post { onRosterUpdated?.invoke(members) }
         } catch (e: Exception) {
@@ -5824,6 +5838,16 @@ class OfflineMediaTransport(
                 logPerSrcThrottled(header.srcId) { "MESH: dropped duplicate message type=${header.type} from=${MeshFrame.hex(header.srcId)}" }
                 return
             }
+        }
+        val controlKind = when (header.type) {
+            TYPE_ROSTER, TYPE_PARTICIPANTS, TYPE_SPEAKER, TYPE_CAM_DENIED, TYPE_TREE_ASSIGN -> ControlSource.Kind.OWNER_ONLY
+            TYPE_CAM -> ControlSource.Kind.CAMERA
+            TYPE_GO_HEARTBEAT -> ControlSource.Kind.HEARTBEAT
+            else -> null
+        }
+        if (controlKind != null && !ControlSource.allowed(controlKind, header.srcId, isGroupOwner, goNodeId, currentRosterIds())) {
+            logPerSrcThrottled(header.srcId) { "MESH: ignored control type=${header.type} from a sender without that role" }
+            return
         }
         meshStats.handed(header.type)
         when (header.type) {
