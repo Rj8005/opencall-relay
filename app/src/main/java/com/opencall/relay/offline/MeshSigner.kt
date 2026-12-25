@@ -114,8 +114,6 @@ class MeshSigner(
         const val SIGNATURE_TRAILER_BYTES = WireSigning.TRAILER_BYTES // 68
 
         private const val SEEN_SIG_CAPACITY = 512
-        private const val PENDING_QUEUE_CAPACITY = 32
-        private const val PENDING_TIMEOUT_MS = 3_000L
         private const val LEDGER_DIR_NAME = "ledger"
         private const val PUBKEY_FILE_NAME = "pubkeys.json"
 
@@ -305,7 +303,8 @@ class MeshSigner(
     private val seenSignatures = SeenSignatureCache(SEEN_SIG_CAPACITY)
 
     private data class Pending(val header: MeshFrame.Header, val payload: ByteArray, val fromLink: PeerLink, val queuedAtMs: Long)
-    private val pending = ConcurrentHashMap<Long, MutableList<Pending>>()
+    // One queue for live and carried frames, so the global caps bound both together.
+    private val pending = PendingQueue<Any>()
 
     // PART A: separate pending queue for carried frames — see [verifyCarried]/
     // [retryCarried]. Kept distinct from [pending] since a carried frame has
@@ -319,7 +318,6 @@ class MeshSigner(
         val hopCount: Int,
         val queuedAtMs: Long
     )
-    private val pendingCarried = ConcurrentHashMap<Long, MutableList<PendingCarried>>()
 
     // ── Outbound ─────────────────────────────────────────────────────────────
 
@@ -548,23 +546,15 @@ class MeshSigner(
     // ── Pending-pubkey queue ─────────────────────────────────────────────────
 
     private fun queuePending(header: MeshFrame.Header, payload: ByteArray, fromLink: PeerLink) {
-        val list = pending.getOrPut(header.srcId) { java.util.Collections.synchronizedList(mutableListOf()) }
-        synchronized(list) {
-            if (list.size >= PENDING_QUEUE_CAPACITY) list.removeAt(0)
-            list.add(Pending(header, payload, fromLink, System.currentTimeMillis()))
-        }
+        val now = System.currentTimeMillis()
+        pending.add("l${header.srcId}", Pending(header, payload, fromLink, now), payload.size, now)
     }
 
     /** Call once a pubkey for [nodeId] becomes known (HELLO or roster) — retries
      *  anything queued for it that hasn't already exceeded the short timeout. */
     private fun drainPending(nodeId: Long) {
-        val list = pending.remove(nodeId) ?: return
-        val now = System.currentTimeMillis()
-        val snapshot = synchronized(list) { list.toList() }
-        snapshot.forEach { p ->
-            if (now - p.queuedAtMs <= PENDING_TIMEOUT_MS) {
-                retryFrame(p.header, p.payload, p.fromLink)
-            }
+        pending.drain("l$nodeId", System.currentTimeMillis()).forEach { p ->
+            if (p is Pending) retryFrame(p.header, p.payload, p.fromLink)
         }
     }
 
@@ -572,21 +562,13 @@ class MeshSigner(
     // [verifyCarried]'s doc for why pubkey resolution has to run before the
     // sig-dedupe record on this path.
     private fun queuePendingCarried(originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray, carrierId: Long, hopCount: Int) {
-        val list = pendingCarried.getOrPut(originId) { java.util.Collections.synchronizedList(mutableListOf()) }
-        synchronized(list) {
-            if (list.size >= PENDING_QUEUE_CAPACITY) list.removeAt(0)
-            list.add(PendingCarried(originId, finalDstId, innerType, inner, carrierId, hopCount, System.currentTimeMillis()))
-        }
+        val now = System.currentTimeMillis()
+        pending.add("c$originId", PendingCarried(originId, finalDstId, innerType, inner, carrierId, hopCount, now), inner.size, now)
     }
 
     private fun drainPendingCarried(nodeId: Long) {
-        val list = pendingCarried.remove(nodeId) ?: return
-        val now = System.currentTimeMillis()
-        val snapshot = synchronized(list) { list.toList() }
-        snapshot.forEach { p ->
-            if (now - p.queuedAtMs <= PENDING_TIMEOUT_MS) {
-                retryCarried(p.originId, p.finalDstId, p.innerType, p.inner, p.carrierId, p.hopCount)
-            }
+        pending.drain("c$nodeId", System.currentTimeMillis()).forEach { p ->
+            if (p is PendingCarried) retryCarried(p.originId, p.finalDstId, p.innerType, p.inner, p.carrierId, p.hopCount)
         }
     }
 
