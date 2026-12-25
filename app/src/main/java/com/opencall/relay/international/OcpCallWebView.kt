@@ -60,6 +60,19 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
             return u == "https://opencall.space" || u.startsWith("https://opencall.space/") || u.startsWith("https://opencall.space?") || u.startsWith("https://opencall.space#")
         }
 
+        /** True only for the https://opencall.space origin itself, as [PermissionRequest.getOrigin] reports it. */
+        fun isTrustedOrigin(origin: String?): Boolean =
+            origin?.lowercase()?.removeSuffix("/") == "https://opencall.space"
+
+        enum class Navigation { ALLOW, EXTERNAL, BLOCK }
+
+        /** Main-frame navigation: our pages stay, other web links go to the system browser, everything else is dropped. */
+        fun navigationFor(url: String): Navigation = when {
+            isDialTarget(url) -> Navigation.ALLOW
+            url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true) -> Navigation.EXTERNAL
+            else -> Navigation.BLOCK
+        }
+
         /** The marker the dial script returns when the page has no `window.ocpDial` function. */
         const val DIAL_FN_MISSING = "missing"
 
@@ -114,7 +127,7 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                if (!wantsAudio) { request.deny(); return }
+                if (!wantsAudio || !isTrustedOrigin(request.origin?.toString())) { request.deny(); return }
                 if (hasRecordAudioPermission()) {
                     activity.runOnUiThread { request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) }
                 } else {
@@ -146,6 +159,22 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
         // flaky third-party script) must not blank the whole call screen.
         webView.webViewClient = object : WebViewClient() {
             private var mainFrameFailed = false
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                return when (navigationFor(request.url.toString())) {
+                    Navigation.ALLOW -> false
+                    Navigation.EXTERNAL -> {
+                        try {
+                            activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url))
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            android.util.Log.w("OcpCallWebView", "no browser for an external link")
+                        }
+                        true
+                    }
+                    Navigation.BLOCK -> true
+                }
+            }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 mainFrameFailed = false
