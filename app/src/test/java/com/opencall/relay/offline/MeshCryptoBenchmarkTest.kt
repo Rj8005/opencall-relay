@@ -33,14 +33,18 @@ class MeshCryptoBenchmarkTest {
         repeat(5_000) { assertTrue(seen.add(c.next().joinToString("") { b -> "%02x".format(b) })) }
     }
 
-    @Test fun `per frame cost is at most 0_5 ms and beats the bouncycastle path`() {
+    private fun medianOf5(block: () -> Double): Double = List(5) { block() }.sorted()[2]
+
+    /** B4: median of 5 timed runs, 2 ms bound (~10x the 0.15-0.3 ms normally measured, 10x under the phone's 4-7 ms): a noisy
+     *  machine cannot fail it, an order-of-magnitude regression (e.g. a per-frame provider lookup or key schedule) still does. */
+    @Test fun `per frame cost stays within 2 ms median of 5 runs`() {
         val nonces = MeshCrypto.NonceCounter()
-        val bcEnc = avgMs(1_000) { MeshCrypto.encryptBc(key, aad, frame, ByteArray(12) { 9 }) }
-        val bcDec = run { val blob = MeshCrypto.encryptBc(key, aad, frame, ByteArray(12) { 9 }); avgMs(1_000) { MeshCrypto.decryptBc(key, aad, blob) } }
-        val fastEnc = avgMs(2_000) { MeshCrypto.encryptFrame(key, aad, frame, nonces) }
-        val fastDec = run { val blob = MeshCrypto.encryptFrame(key, aad, frame, nonces); avgMs(2_000) { MeshCrypto.decrypt(key, aad, blob) } }
-        println("CRYPTO-BENCH 7000B frame (JVM): bc enc=%.3f ms dec=%.3f ms | platform enc=%.3f ms dec=%.3f ms".format(bcEnc, bcDec, fastEnc, fastDec))
-        assertTrue("encrypt ${fastEnc}ms", fastEnc <= 0.5)
-        assertTrue("decrypt ${fastDec}ms", fastDec <= 0.5)
+        val fastEnc = medianOf5 { avgMs(500) { MeshCrypto.encryptFrame(key, aad, frame, nonces) } }
+        val blob = MeshCrypto.encryptFrame(key, aad, frame, nonces)
+        val fastDec = medianOf5 { avgMs(500) { MeshCrypto.decrypt(key, aad, blob) } }
+        val bcEnc = medianOf5 { avgMs(300) { MeshCrypto.encryptBc(key, aad, frame, ByteArray(12) { 9 }) } }
+        println("CRYPTO-BENCH 7000B frame (JVM, median of 5): bc enc=%.3f ms | platform enc=%.3f ms dec=%.3f ms".format(bcEnc, fastEnc, fastDec))
+        assertTrue("encrypt ${fastEnc}ms", fastEnc <= 2.0)
+        assertTrue("decrypt ${fastDec}ms", fastDec <= 2.0)
     }
 }
