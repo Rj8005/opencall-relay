@@ -1820,6 +1820,7 @@ class OfflineMediaTransport(
     // See MeshCrypto for the format. Frames are encrypted BEFORE signing, so a relay verifies and forwards without ever
     // holding a key; every local consumer decrypts after verification (routeFrame) or after verifyCarried (carried).
     private val groupKeyVault: GroupKeyVault by lazy { GroupKeyVault.get(context) }
+    private val removedMembers: RemovedMembers by lazy { RemovedMembers.get(context) }
     private val cryptoNanos = java.util.concurrent.atomic.AtomicLong(0)
     private val cryptoFrames = java.util.concurrent.atomic.AtomicLong(0)
     private val cryptoBytes = java.util.concurrent.atomic.AtomicLong(0)
@@ -1879,7 +1880,7 @@ class OfflineMediaTransport(
     /** Admin only: seal the CURRENT group key to [peerId]'s mesh key and send it. */
     private fun sendGroupKeyTo(peerId: Long) {
         val keys = groupKeyVault.current() ?: return
-        if (keys.adminNodeId != localNodeId || peerId == localNodeId) return
+        if (!RemovedMembers.mayReceiveKey(keys.adminNodeId == localNodeId, peerId, localNodeId, removedMembers.contains(peerId))) return
         val pub = routingTable.pubkeyFor(peerId) ?: return
         val sealed = MeshCrypto.seal(MeshCrypto.encodeGroupKey(MeshCrypto.GroupKeyMsg(keys.groupId, keys.epoch, keys.currentKey())), pub)
         writeFrame(peerId, TYPE_GROUP_KEY, sealed)
@@ -4498,6 +4499,12 @@ class OfflineMediaTransport(
         val name = if (handle != null && !baseName.contains("@$handle")) "$baseName (@$handle)" else baseName
 
         if (link.nodeId != MeshFrame.PENDING_ID) return // already resolved — stray duplicate
+
+        if (RemovedMembers.refuses(groupKeyVault.isAdmin(localNodeId), removedMembers.contains(peerId))) {
+            logW("MESH: refused a removed member")
+            handlePeerDisconnected(link, retryable = false)
+            return
+        }
 
         // PART 2.6: never open two links to the same node id. Wi-Fi Direct's
         // star topology made this structurally impossible before Part 2 —
