@@ -1688,6 +1688,7 @@ class OfflineMediaTransport(
         carrier.configure(localNodeId, TYPE_STORE_FWD, TYPE_SOS)
         carrier.sendStoreFwd = { dst, payload -> writeFrame(dst, TYPE_STORE_FWD, payload) }
         carrier.sendAck = { dst, payload -> writeFrame(dst, TYPE_SF_ACK, payload) }
+        carrier.checkSignature = { originId, finalDstId, innerType, inner -> meshSigner.checkCarried(originId, finalDstId, innerType, inner) }
         carrier.dispatchInner = { originId, finalDstId, innerType, inner, carrierId, hopCount, signed ->
             dispatchCarriedInner(originId, finalDstId, innerType, inner, carrierId, hopCount, signed)
         }

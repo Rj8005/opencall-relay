@@ -411,6 +411,14 @@ class MeshSigner(
      *      [drainPendingCarried] — recording the signature as "seen" before
      *      the pubkey resolves would make its own retry look like a replay
      *      of itself. */
+    /** Signature check for queuing only: no replay-cache record, no pending queue. */
+    fun checkCarried(originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray): CarryPolicy.SigCheck {
+        val split = splitCarriedTrailer(inner) ?: return CarryPolicy.SigCheck.INVALID
+        val pubkey = pubkeyForVerification(originId) ?: return CarryPolicy.SigCheck.UNKNOWN_SENDER
+        return if (verifyCarriedTrailer(originId, finalDstId, innerType, split, pubkey)) CarryPolicy.SigCheck.VALID
+        else CarryPolicy.SigCheck.INVALID
+    }
+
     fun verifyCarried(originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray, carrierId: Long, hopCount: Int): CarriedVerifyResult {
         val split = splitCarriedTrailer(inner) ?: run {
             Log.w("OFFTRACE", "SIG: carried verify FAILED type=$innerType from=${MeshFrame.hex(originId)} reason=no_signature_trailer")

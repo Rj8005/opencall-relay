@@ -59,9 +59,7 @@ import java.util.concurrent.ConcurrentHashMap
  * prevents a re-alarm. That guarantee is unchanged from PHASE 5BC (see the
  * proof in MeshSosManager's migrated SOS methods).
  *
- * EVICTION: queue capped at [MAX_QUEUE_SIZE]; over capacity evicts the OLDEST
- * non-SOS message first — an SOS is never evicted by capacity pressure, only
- * by its own CLEAR (via [remove]) or expiry.
+ * EVICTION: caps live in [CarryPolicy]. SOS has its own count, byte and age caps.
  *
  * PERSISTENCE: one JSON file per msgId under context.filesDir/carry/, same
  * atomic (temp file + fsync + rename) and batched-flush rules as MeshLedger —
@@ -81,20 +79,13 @@ class MeshCarrier private constructor(context: Context) {
         val inner: ByteArray,
         val deliveredTo: MutableSet<Long>,
         /** A1.3: true = [inner] is the original signed wire payload (trailer included). */
-        val signed: Boolean = false
+        val signed: Boolean = false,
+        /** Queued before the originator's key was known, so its signature is unchecked. Tighter caps apply. */
+        val unverified: Boolean = false
     )
 
     companion object {
-        const val MAX_QUEUE_SIZE = 200
         const val MAX_HOP_COUNT = 8
-        // PHASE 8 STEP 8: explicit memory ceiling, not just a message-count
-        // cap — holds regardless of participant count (this queue is a
-        // single shared instance, never scoped per-peer, so N never
-        // multiplies it) and stays meaningful even if a future change raises
-        // MAX_STORE_FWD_PAYLOAD_BYTES. At today's actual worst case (200 *
-        // ~4.1KB ~= 827KB) this never fires ahead of MAX_QUEUE_SIZE — it's a
-        // safety net, not the primary control.
-        private const val MAX_QUEUE_BYTES = 1_500_000
         private const val DEDUPE_CAPACITY = 512
         private const val DEDUPE_TTL_MS = 30 * 60 * 1000L
         private const val CARRY_DIR_NAME = "carry"
@@ -246,6 +237,8 @@ class MeshCarrier private constructor(context: Context) {
     private var typeSosProtected: Byte = 0
     var sendStoreFwd: ((dst: Long, payload: ByteArray) -> Unit)? = null
     var sendAck: ((dst: Long, payload: ByteArray) -> Unit)? = null
+    /** Checks a carried inner signature without recording it as seen. */
+    var checkSignature: ((originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray) -> CarryPolicy.SigCheck)? = null
     /** Unwraps a delivered-to-us message back into the normal dispatch path
      *  (chat UI, SOS alert/ledger, etc.) — wired to
      *  OfflineMediaTransport.dispatchCarriedInner. OFFLINE UI STEP 4: now
@@ -302,9 +295,12 @@ class MeshCarrier private constructor(context: Context) {
         expiryMins: Int,
         alreadyDeliveredTo: Set<Long> = emptySet(),
         hopCountOverride: Int? = null,
-        signed: Boolean = false
+        signed: Boolean = false,
+        unverified: Boolean = false
     ) {
         val existing = queue[msgId]
+        // msgId is chosen by whoever sends it: an unverified copy never overwrites an entry we trust.
+        if (unverified && existing != null && !existing.unverified) return
         val q = Queued(
             msgId = msgId,
             originId = originId,
@@ -315,7 +311,8 @@ class MeshCarrier private constructor(context: Context) {
             hopCount = hopCountOverride ?: existing?.hopCount ?: 0,
             inner = inner,
             deliveredTo = (existing?.deliveredTo?.toMutableSet() ?: mutableSetOf()).apply { addAll(alreadyDeliveredTo) },
-            signed = signed
+            signed = signed,
+            unverified = unverified
         )
         queue[msgId] = q
         dirtyMsgIds.add(msgId)
@@ -336,32 +333,24 @@ class MeshCarrier private constructor(context: Context) {
         ioHandler.post { try { File(carryDir, "$msgId.json").delete() } catch (_: Exception) {} }
     }
 
-    /** PHASE 8 STEP 8: enforces BOTH the message-count cap and an explicit
-     *  memory ceiling — SOS is never a candidate for either (see the
-     *  [typeSosProtected] filter below), and both checks evict the SAME way:
-     *  oldest non-SOS first. Independent of participant count N — this is
-     *  one shared queue, never scoped per-peer, so N never multiplies it. */
+    private fun meta(q: Queued) = CarryPolicy.Meta(
+        q.msgId, q.originId, q.innerType == typeSosProtected, q.createdUnix, q.expiryMins, q.hopCount, q.inner.size, q.unverified
+    )
+
+    /** Every cap, SOS included — see [CarryPolicy]. One shared queue, never per-peer. */
     private fun evictIfOverCapacity() {
-        var overCount = queue.size - MAX_QUEUE_SIZE
-        var overBytes = queue.values.sumOf { it.inner.size } - MAX_QUEUE_BYTES
-        if (overCount <= 0 && overBytes <= 0) return
-        val candidates = queue.values.filter { it.innerType != typeSosProtected }.sortedBy { it.createdUnix }
-        for (c in candidates) {
-            if (overCount <= 0 && overBytes <= 0) break
-            queue.remove(c.msgId)
-            dirtyMsgIds.remove(c.msgId)
-            val msgId = c.msgId
+        CarryPolicy.overCapacity(queue.values.map(::meta), localNodeId).forEach { msgId ->
+            queue.remove(msgId)
+            dirtyMsgIds.remove(msgId)
             ioHandler.post { try { File(carryDir, "$msgId.json").delete() } catch (_: Exception) {} }
             Log.d("OFFTRACE", "CARRY: evicted msgId=$msgId reason=capacity queue=${queue.size}")
-            overCount--
-            overBytes -= c.inner.size
         }
     }
 
     private fun pruneExpiredAndOverHop() {
         val now = System.currentTimeMillis() / 1000L
         val toDrop = queue.values.filter { q ->
-            (q.expiryMins > 0 && now - q.createdUnix > q.expiryMins * 60L) || q.hopCount > MAX_HOP_COUNT
+            CarryPolicy.expired(meta(q), now) || q.hopCount > MAX_HOP_COUNT
         }
         toDrop.forEach { q ->
             val reason = if (q.hopCount > MAX_HOP_COUNT) "hop_limit" else "expired"
@@ -439,7 +428,9 @@ class MeshCarrier private constructor(context: Context) {
             dispatchInner?.invoke(env.originId, env.finalDstId, env.innerType, env.inner, header.srcId, env.hopCount, env.signed)
             sendAck?.invoke(header.srcId, ackPayload(env.msgId))
         }
-        if (env.finalDstId == MeshFrame.BROADCAST_ID) {
+        val check = if (env.finalDstId != MeshFrame.BROADCAST_ID) null
+            else checkSignature?.invoke(env.originId, env.finalDstId, env.innerType, env.inner) ?: CarryPolicy.SigCheck.UNKNOWN_SENDER
+        if (check != null && check != CarryPolicy.SigCheck.INVALID) {
             // Become a mule too, so the message keeps propagating to peers this
             // device meets later — whoever handed it to us clearly already has
             // it, so pre-seed them into deliveredTo.
@@ -447,7 +438,8 @@ class MeshCarrier private constructor(context: Context) {
                 env.msgId, env.originId, env.finalDstId, env.innerType, env.inner, env.expiryMins,
                 alreadyDeliveredTo = setOf(header.srcId),
                 hopCountOverride = env.hopCount + 1,
-                signed = env.signed
+                signed = env.signed,
+                unverified = check == CarryPolicy.SigCheck.UNKNOWN_SENDER
             )
         }
     }
@@ -505,6 +497,7 @@ class MeshCarrier private constructor(context: Context) {
             put("finalDstId", q.finalDstId)
             put("innerType", q.innerType.toInt())
             put("signed", q.signed)
+            put("unverified", q.unverified)
             put("createdUnix", q.createdUnix)
             put("expiryMins", q.expiryMins)
             put("hopCount", q.hopCount)
@@ -552,7 +545,8 @@ class MeshCarrier private constructor(context: Context) {
                     hopCount = o.getInt("hopCount"),
                     inner = android.util.Base64.decode(o.getString("inner"), android.util.Base64.NO_WRAP),
                     deliveredTo = delivered,
-                    signed = o.optBoolean("signed", false)
+                    signed = o.optBoolean("signed", false),
+                    unverified = o.optBoolean("unverified", false)
                 )
                 queue[msgId] = q
                 loaded++
@@ -561,6 +555,7 @@ class MeshCarrier private constructor(context: Context) {
             }
         }
         pruneExpiredAndOverHop()
+        evictIfOverCapacity()
         Log.d("OFFTRACE", "CARRY: loaded $loaded queued message(s) from disk")
     }
 }
