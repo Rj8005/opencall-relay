@@ -74,7 +74,7 @@
             android:id="@+id/et_invite_url"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="https://opencall.net/join/…"
+            android:text="https://opencall.space/join/…"
             android:textColor="#BFFF00"
             android:textColorHint="#444444"
             android:textSize="13sp"

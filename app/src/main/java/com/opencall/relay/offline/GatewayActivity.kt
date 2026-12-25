@@ -72,7 +72,7 @@ class GatewayActivity : Activity() {
     }
 
     private fun copy(s: String) {
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ocp-twin", s))
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(com.opencall.relay.SensitiveClip.of("ocp-twin", s))
         toast("Code copied")
     }
 }

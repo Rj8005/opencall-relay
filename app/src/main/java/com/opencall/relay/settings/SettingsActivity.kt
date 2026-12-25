@@ -45,6 +45,7 @@ class SettingsActivity : AppCompatActivity() {
         renderIdentitySection()
         setupIdentitySection()
         binding.tvChangeAccount.setOnClickListener {
+            com.opencall.relay.SetupReset.request()
             startActivity(Intent(this, com.opencall.relay.MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 putExtra(com.opencall.relay.MainActivity.EXTRA_RESET_SETUP, true)
@@ -61,7 +62,7 @@ class SettingsActivity : AppCompatActivity() {
         addShareRow()
         addOnlineAccountRow()
         addAboutRows()
-        addBleLinkTestRow()
+        if (com.opencall.relay.BuildConfig.DEBUG) addBleLinkTestRow()
     }
 
     /** Developer tool entry: a row right under "Share OpenCall" (same card look) that opens the Bluetooth link
@@ -79,7 +80,8 @@ class SettingsActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, com.opencall.relay.ble.BleLinkTestActivity::class.java))
+                // Debug source set only, so it is named rather than referenced.
+                startActivity(Intent().setClassName(this@SettingsActivity, "com.opencall.relay.ble.BleLinkTestActivity"))
             }
         }
         row.addView(android.widget.TextView(this).apply {

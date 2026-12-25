@@ -6080,8 +6080,8 @@ class OfflineMediaTransport(
             GatewayModel.TYPE_GW_ANNOUNCE -> gateway.onAnnounce(header.srcId, payload)
             PttModel.TYPE_PTT_CTRL -> { ptt.onCtrl(header.srcId, payload); gatewayForwardPtt(header, payload) }
             PttModel.TYPE_PTT_AUDIO -> { ptt.onAudio(header.srcId, payload); gatewayForwardPtt(header, payload) }
-            GatewayWire.TYPE_TWIN_LINK -> handleTwinLinkFrame(header, payload)
-            GatewayWire.TYPE_TWIN_ROSTER -> handleTwinRosterFrame(header, payload)
+            GatewayWire.TYPE_TWIN_LINK -> if (com.opencall.relay.LaunchFlags.current.gatewayTwin) handleTwinLinkFrame(header, payload)
+            GatewayWire.TYPE_TWIN_ROSTER -> if (com.opencall.relay.LaunchFlags.current.gatewayTwin) handleTwinRosterFrame(header, payload)
             GatewayWire.TYPE_BRIDGED_MSG -> handleBridgedFrame(header, payload, isLive)
             TYPE_STORE_FWD -> carrier.handleStoreFwdFrame(header, payload)
             TYPE_SF_ACK -> carrier.handleAckFrame(header, payload)

@@ -181,7 +181,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyIncomingExtras(intent: Intent) {
-        if (intent.getBooleanExtra(EXTRA_RESET_SETUP, false)) {
+        if (SetupReset.honour(intent.getBooleanExtra(EXTRA_RESET_SETUP, false), BuildConfig.DEBUG)) {
             getSharedPreferences("opencall", MODE_PRIVATE).edit()
                 .putBoolean("setup_complete", false)
                 .apply()

@@ -8,11 +8,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <!-- PART 3.1: RelayService's foregroundServiceType is now phoneCall|microphone
-         (was dataSync, which didn't describe what it actually does) —
-         phoneCall also requires holding MANAGE_OWN_CALLS, already declared
-         below. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <!-- PART 3.1: OfflineCallService's foregroundServiceType now includes
          location — the continuous GPS feed behind the party-ring/lost-
          contact/Group Alert beacon was running under this service's
@@ -359,13 +354,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/attachment_file_paths" />
         </provider>
-
-        <!-- Developer tool: measures the Bluetooth LE link (see ble/BleLinkTestActivity). Not exported;
-             opened from a row in Settings. -->
-        <activity
-            android:name=".ble.BleLinkTestActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
 
         <!-- Share OpenCall: the screen that shows the join/download QR codes
              and the Stop button (see share/ShareActivity). Not exported;

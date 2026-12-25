@@ -7980,7 +7980,7 @@ class OfflineCallActivity : AppCompatActivity() {
                     "${latest.latitude}, ${latest.longitude} (${GeoUtils.toMgrs(latest.latitude, latest.longitude)})"
                 } else "No coordinates available"
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("coordinates", text))
+                clipboard.setPrimaryClip(com.opencall.relay.SensitiveClip.of("coordinates", text))
                 Toast.makeText(this@OfflineCallActivity, "Copied", Toast.LENGTH_SHORT).show()
             }
         }
