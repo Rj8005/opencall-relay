@@ -82,6 +82,7 @@ class OpticalShowActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.opencall.relay.SecureScreen.apply(window)
         val payload = intent.getByteArrayExtra(EXTRA_PAYLOAD) ?: ByteArray(0)
         val encrypted = intent.getBooleanExtra(EXTRA_ENCRYPTED, false)
         envelope = buildEnvelope(encrypted, payload)

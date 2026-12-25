@@ -4278,6 +4278,7 @@ class OfflineCallActivity : AppCompatActivity() {
             .setView(image)
             .setPositiveButton("Close", null)
             .show()
+            .also { com.opencall.relay.SecureScreen.apply(it.window) }
     }
 
     // ── PART "HASSLE-FREE JOIN" 1 — HOST AND SHOW ───────────────────────────
@@ -4411,6 +4412,7 @@ class OfflineCallActivity : AppCompatActivity() {
         // because the screen locked mid-hosting is the same failure mode
         // as a stale one.
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        com.opencall.relay.SecureScreen.apply(dialog.window)
         hostQrDialog = dialog
         hostQrRoot = root
         dialog.show()

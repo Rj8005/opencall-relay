@@ -327,6 +327,7 @@ class OpticalScanActivity : AppCompatActivity() {
             .setView(image)
             .setPositiveButton("Done", null)
             .show()
+            .also { com.opencall.relay.SecureScreen.apply(it.window) }
     }
 
     companion object {
