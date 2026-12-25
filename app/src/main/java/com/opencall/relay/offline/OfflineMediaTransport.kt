@@ -1690,6 +1690,8 @@ class OfflineMediaTransport(
         carrier.configure(localNodeId, TYPE_STORE_FWD, TYPE_SOS)
         carrier.sendStoreFwd = { dst, payload -> writeFrame(dst, TYPE_STORE_FWD, payload) }
         carrier.sendAck = { dst, payload -> writeFrame(dst, TYPE_SF_ACK, payload) }
+        carrier.onOffered = { msgId, peerId -> AttachmentStore.get(context).addRecipient(msgId, peerId) }
+        AttachmentStore.get(context).prune()
         carrier.checkSignature = { originId, finalDstId, innerType, inner -> meshSigner.checkCarried(originId, finalDstId, innerType, inner) }
         carrier.dispatchInner = { originId, finalDstId, innerType, inner, carrierId, hopCount, signed ->
             dispatchCarriedInner(originId, finalDstId, innerType, inner, carrierId, hopCount, signed)
@@ -2930,6 +2932,8 @@ class OfflineMediaTransport(
     // ── Step 3 (diagnostic follow-up): generic metadata-first attachments ───
 
     private val attachmentStore = AttachmentStore.get(context)
+    /** msgId -> the peer this phone asked for that body. */
+    private val requestedAttachments = ConcurrentHashMap<String, Long>()
 
     /** What's known about one attachment on THIS device — either because
      *  this device sent it (in which case [senderNodeId] == localNodeId and
@@ -3017,6 +3021,7 @@ class OfflineMediaTransport(
             }
         }
         handler.post {
+            if (!kind.isInline) attachmentStore.setRecipients(msgId, currentRosterIds() - localNodeId)
             val signedMeta = signForCarry(MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload)
             writeRawFrame(localNodeId, MeshFrame.BROADCAST_ID, TYPE_ATTACHMENT_META, metaPayload, preSigned = signedMeta)
             Log.d("OFFTRACE", "ATTACH: send kind=$kind msgId=$msgId bodyBytes=${bodyBytes.size}")
@@ -3059,6 +3064,7 @@ class OfflineMediaTransport(
         }
         val handler = chatHandler ?: return
         handler.post {
+            requestedAttachments[msgId] = fromNodeId
             writeFrame(fromNodeId, TYPE_ATTACHMENT_REQUEST, uuidToBytes(msgId))
             Log.d("OFFTRACE", "ATTACH: request msgId=$msgId from=${MeshFrame.hex(fromNodeId)}")
         }
@@ -3098,6 +3104,10 @@ class OfflineMediaTransport(
             return
         }
         val msgId = bytesToUuid(payload.copyOf(16))
+        if (!AttachmentPolicy.mayServe(attachmentStore.recipients(msgId), header.srcId)) {
+            logW("MEDIA: attachment request from a non-recipient — ignoring")
+            return
+        }
         val body = attachmentStore.read(msgId) ?: run {
             Log.d("OFFTRACE", "ATTACH: request for unknown/unavailable msgId=$msgId from=${MeshFrame.hex(header.srcId)} — ignoring")
             return
@@ -3120,6 +3130,11 @@ class OfflineMediaTransport(
             return
         }
         val msgId = bytesToUuid(payload.copyOf(16))
+        if (!AttachmentPolicy.acceptData(requestedAttachments[msgId], header.srcId)) {
+            logW("MEDIA: unrequested attachment data — ignoring")
+            return
+        }
+        requestedAttachments.remove(msgId)
         val body = payload.copyOfRange(16, payload.size)
         attachmentStore.write(msgId, body)
         Log.d("OFFTRACE", "ATTACH: recv DATA msgId=$msgId from=${MeshFrame.hex(header.srcId)} bytes=${body.size}")

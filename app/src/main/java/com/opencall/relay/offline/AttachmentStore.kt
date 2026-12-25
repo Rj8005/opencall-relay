@@ -55,11 +55,40 @@ class AttachmentStore private constructor(context: Context) {
                 fos.fd.sync()
             }
             if (!tmp.renameTo(target)) throw IOException("atomic rename failed for $msgId")
+            prune()
             true
         } catch (e: Exception) {
             Log.w("OFFTRACE", "ATTACH: write failed msgId=$msgId: ${e.javaClass.simpleName}:${e.message}")
             false
         }
+    }
+
+    /** Peers allowed to fetch a body this phone SENT, one hex id per line. Received bodies have none. */
+    private fun recipientsFile(msgId: String) = File(File(rootDir, msgId), "recipients")
+
+    @Synchronized fun recipients(msgId: String): Set<Long> = try {
+        recipientsFile(msgId).takeIf { it.exists() }?.readLines()?.mapNotNull { GroupKeyVault.parseAdmin(it) }?.toSet() ?: emptySet()
+    } catch (e: Exception) { emptySet() }
+
+    @Synchronized fun setRecipients(msgId: String, ids: Set<Long>) {
+        try {
+            File(rootDir, msgId).mkdirs()
+            recipientsFile(msgId).writeText(ids.joinToString("\n") { GroupKeyVault.groupIdFor(it) })
+        } catch (e: Exception) { Log.w("OFFTRACE", "ATTACH: recipients write failed ${e.javaClass.simpleName}") }
+    }
+
+    /** Adds a later recipient, only for a message this phone sent. */
+    @Synchronized fun addRecipient(msgId: String, id: Long) {
+        if (recipientsFile(msgId).exists()) setRecipients(msgId, recipients(msgId) + id)
+    }
+
+    /** Applies [AttachmentPolicy.toDelete] to everything on disk. */
+    @Synchronized fun prune(nowMs: Long = System.currentTimeMillis()) {
+        val stored = rootDir.listFiles()?.filter { it.isDirectory }?.map { dir ->
+            val body = File(dir, "body")
+            AttachmentPolicy.Stored(dir.name, body.length(), if (body.exists()) body.lastModified() else dir.lastModified())
+        } ?: return
+        AttachmentPolicy.toDelete(stored, nowMs).forEach { delete(it) }
     }
 
     fun read(msgId: String): ByteArray? {

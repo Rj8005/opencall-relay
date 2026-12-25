@@ -237,6 +237,8 @@ class MeshCarrier private constructor(context: Context) {
     private var typeSosProtected: Byte = 0
     var sendStoreFwd: ((dst: Long, payload: ByteArray) -> Unit)? = null
     var sendAck: ((dst: Long, payload: ByteArray) -> Unit)? = null
+    /** One of OUR OWN messages is about to be offered to a newly met peer. */
+    var onOffered: ((msgId: String, peerId: Long) -> Unit)? = null
     /** Checks a carried inner signature without recording it as seen. */
     var checkSignature: ((originId: Long, finalDstId: Long, innerType: Byte, inner: ByteArray) -> CarryPolicy.SigCheck)? = null
     /** Unwraps a delivered-to-us message back into the normal dispatch path
@@ -394,7 +396,10 @@ class MeshCarrier private constructor(context: Context) {
         }
         if (toOffer.isEmpty()) return
         Log.d("OFFTRACE", "CARRY: offering ${toOffer.size} message(s) to new peer ${MeshFrame.hex(peerId)}")
-        toOffer.forEach { q -> sendStoreFwd?.invoke(peerId, encode(q)) }
+        toOffer.forEach { q ->
+            if (q.originId == localNodeId) onOffered?.invoke(q.msgId, peerId)
+            sendStoreFwd?.invoke(peerId, encode(q))
+        }
     }
 
     // ── Receiving ────────────────────────────────────────────────────────────
