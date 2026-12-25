@@ -1,10 +1,7 @@
 package com.opencall.relay
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -13,8 +10,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -22,8 +17,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.opencall.relay.account.AccountStore
 import com.opencall.relay.databinding.ActivityMainBinding
 import com.opencall.relay.dialer.ui.PhoneTabController
@@ -33,8 +26,6 @@ import com.opencall.relay.onboarding.OnboardingFlow
 import com.opencall.relay.settings.SettingsActivity
 import com.opencall.relay.shell.AppShell
 import com.opencall.relay.shell.AppTab
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * PART 1: the app's shell — hosts Tab 1 (International) and Tab 2 (Phone)
@@ -455,176 +446,5 @@ class MainActivity : AppCompatActivity() {
 
     fun showDialError(msg: String) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-    }
-
-    // â”€â”€ Channel engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    fun detectCountry(e164: String): String {
-        val n = e164.removePrefix("+")
-        val prefixMap = mapOf(
-            "91"  to "IN", "1"   to "US", "44"  to "GB", "7"   to "RU",
-            "98"  to "IR", "86"  to "CN", "81"  to "JP", "82"  to "KR",
-            "55"  to "BR", "49"  to "DE", "234" to "NG", "92"  to "PK",
-            "62"  to "ID", "63"  to "PH", "84"  to "VN", "380" to "UA",
-            "90"  to "TR", "52"  to "MX", "27"  to "ZA", "66"  to "TH"
-        )
-        for (len in listOf(3, 2, 1)) {
-            val prefix = n.take(len)
-            prefixMap[prefix]?.let { return it }
-        }
-        return "DEFAULT"
-    }
-
-    fun getRankedChannels(e164: String): List<Pair<String, Int>> {
-        val country = detectCountry(e164)
-        val scores  = COUNTRY_SCORES[country] ?: COUNTRY_SCORES["DEFAULT"]!!
-        return scores.entries
-            .sortedByDescending { it.value }
-            .map { Pair(it.key, it.value) }
-    }
-
-    fun buildDeepLinkIntent(channel: String, e164: String, inviteURL: String): Intent? {
-        val num = e164.removePrefix("+")
-        val msg = Uri.encode("Hey! Call me free on OpenCall \u2014 tap: $inviteURL")
-        return when (channel) {
-            "whatsapp" -> Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://wa.me/$num?text=$msg"))
-            "telegram" -> Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://t.me/+$e164"))
-            "sms"      -> Intent(Intent.ACTION_SENDTO,
-                Uri.parse("sms:$e164")).apply {
-                    putExtra("sms_body", "Call me free on OpenCall: $inviteURL")
-                }
-            "viber"    -> Intent(Intent.ACTION_VIEW,
-                Uri.parse("viber://chat?number=%2B$num"))
-            "signal"   -> Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://signal.me/#p/$e164"))
-            "email"    -> Intent(Intent.ACTION_SENDTO,
-                Uri.parse("mailto:")).apply {
-                    putExtra(Intent.EXTRA_SUBJECT, "Join me on OpenCall")
-                    putExtra(Intent.EXTRA_TEXT, "Call me free: $inviteURL")
-                }
-            "call"     -> Intent(Intent.ACTION_DIAL,
-                Uri.parse("tel:$e164"))
-            else       -> null
-        }
-    }
-
-    fun showInvitePanel(e164: String, inviteURL: String) {
-        val ranked  = getRankedChannels(e164)
-        val country = detectCountry(e164)
-
-        val sheet = BottomSheetDialog(this)
-        val view  = layoutInflater.inflate(R.layout.invite_panel, null)
-
-        view.findViewById<TextView>(R.id.invite_number).text =
-            "$e164 is not on OpenCall yet"
-        view.findViewById<TextView>(R.id.invite_country).text =
-            "Best options for $country:"
-
-        view.findViewById<EditText>(R.id.invite_link).setText(inviteURL)
-        view.findViewById<Button>(R.id.copy_btn).setOnClickListener {
-            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("invite", inviteURL))
-            Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show()
-        }
-
-        val grid = view.findViewById<FlexboxLayout>(R.id.channel_grid)
-        ranked.forEach { (channel, score) ->
-            val btn = layoutInflater.inflate(R.layout.channel_button, grid, false)
-            btn.findViewById<TextView>(R.id.ch_label).text =
-                channel.replaceFirstChar { it.uppercase() }
-            btn.findViewById<TextView>(R.id.ch_score).text = "$score%"
-            btn.setOnClickListener {
-                val intent = buildDeepLinkIntent(channel, e164, inviteURL)
-                if (intent != null) {
-                    try {
-                        startActivity(intent)
-                        showWaitingState(e164, channel, sheet)
-                    } catch (e: ActivityNotFoundException) {
-                        Toast.makeText(
-                            this,
-                            "${channel.replaceFirstChar { it.uppercase() }} not installed",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            }
-            grid.addView(btn)
-        }
-
-        view.findViewById<Button>(R.id.share_btn).setOnClickListener {
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, inviteURL)
-            }
-            startActivity(Intent.createChooser(shareIntent, "Send invite via"))
-        }
-
-        if (!LaunchFlags.mayUseDirectory()) {                              // L1: the SMS relay is an ocp-node endpoint
-            view.findViewById<Button>(R.id.textbelt_btn).visibility = View.GONE
-            view.findViewById<View>(R.id.textbelt_status).visibility = View.GONE
-        }
-        view.findViewById<Button>(R.id.textbelt_btn).setOnClickListener {
-            sendViaTextBelt(e164, inviteURL,
-                view.findViewById(R.id.textbelt_status))
-        }
-
-        sheet.setContentView(view)
-        sheet.show()
-    }
-
-    fun showWaitingState(e164: String, channel: String, sheet: BottomSheetDialog) {
-        val handler      = Handler(Looper.getMainLooper())
-        val pollRunnable = object : Runnable {
-            override fun run() {
-                checkDHTForNumber(e164) { found ->
-                    if (found) {
-                        sheet.dismiss()
-                        Toast.makeText(
-                            this@MainActivity,
-                            "They joined! Connecting...",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        initiateOCPCall(e164)
-                    } else {
-                        handler.postDelayed(this, 5000)
-                    }
-                }
-            }
-        }
-        handler.postDelayed(pollRunnable, 5000)
-        handler.postDelayed({ handler.removeCallbacks(pollRunnable) }, 600_000)
-    }
-
-    fun sendViaTextBelt(e164: String, inviteURL: String, statusView: TextView) {
-        statusView.text = "Sending SMS..."
-        Thread {
-            try {
-                val url  = URL("https://node.opencall.space/reach/textbelt")
-                val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.doOutput = true
-                val body = """{"to":"$e164","inviteURL":"$inviteURL"}"""
-                conn.outputStream.write(body.toByteArray())
-                val response = conn.inputStream.bufferedReader().readText()
-                runOnUiThread {
-                    statusView.text = if (response.contains("\"success\":true"))
-                        "\u2713 SMS sent" else "\u2717 Failed \u2014 use buttons above"
-                }
-            } catch (e: Exception) {
-                runOnUiThread { statusView.text = "\u2717 Network error" }
-            }
-        }.start()
-    }
-
-    private fun checkDHTForNumber(e164: String, callback: (Boolean) -> Unit) {
-        // TODO: implement DHT lookup via /dht/lookup?number=e164
-        callback(false)
-    }
-
-    private fun initiateOCPCall(e164: String) {
-        // TODO: initiate OCP WebRTC call to e164
     }
 }
