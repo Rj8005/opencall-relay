@@ -4,8 +4,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.BindException
 import java.net.ConnectException
@@ -163,14 +161,15 @@ class LocalSignaling(
 
     private fun onSocketReady(s: Socket) {
         writer = s.getOutputStream()
+        try { s.soTimeout = SocketLimits.SIGNALING_READ_TIMEOUT_MS } catch (_: Exception) {}
         lastReceivedAtMs = System.currentTimeMillis()
         mainHandler.post { onConnected?.invoke() }
         startKeepalive()
         readThread = Thread {
             try {
-                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                val input = s.getInputStream().buffered()
                 while (running.get()) {
-                    val line = reader.readLine() ?: break
+                    val line = readBoundedLine(input, SocketLimits.MAX_SIGNALING_LINE_BYTES) ?: break
                     if (line.isBlank()) continue
                     lastReceivedAtMs = System.currentTimeMillis()
                     try {
@@ -191,7 +190,11 @@ class LocalSignaling(
                 }
                 if (running.get()) postError("connection closed by peer")
             } catch (e: Exception) {
+                try { s.close() } catch (_: Exception) {}
                 if (running.get()) postError("read failed: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                try { s.close() } catch (_: Exception) {}
+                if (running.get()) postError("read failed: out of memory")
             }
         }.also { it.start() }
     }

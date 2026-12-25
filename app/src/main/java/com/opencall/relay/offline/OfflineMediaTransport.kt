@@ -4307,7 +4307,8 @@ class OfflineMediaTransport(
                 break
             }
             if (!running.get()) { client.close(); break }
-            if (!ListenerSourceFilter.accepts(client.inetAddress, groupOwnerAddress)) {
+            if (!SocketLimits.mayAcceptLink(pendingLinks.size + routingTable.size()) ||
+                !ListenerSourceFilter.accepts(client.inetAddress, groupOwnerAddress)) {
                 try { client.close() } catch (_: Exception) {}
                 continue
             }
@@ -4403,7 +4404,8 @@ class OfflineMediaTransport(
             outbound = outbound,
             markAsPendingParent = markAsPendingParent,
             policy = LinkPolicy.TCP,
-            streams = null
+            streams = null,
+            helloDeadline = !outbound
         )
     }
 
@@ -4416,9 +4418,11 @@ class OfflineMediaTransport(
         outbound: Boolean,
         markAsPendingParent: Boolean,
         policy: LinkPolicy,
-        streams: LinkStreams?
+        streams: LinkStreams?,
+        helloDeadline: Boolean = false
     ) {
-        val link = PeerLink(MeshFrame.PENDING_ID, "", DataOutputStream(dout), DataInputStream(din), policy)
+        val counter = CountingInputStream(din)
+        val link = PeerLink(MeshFrame.PENDING_ID, "", DataOutputStream(dout), DataInputStream(counter), policy)
         link.streams = streams
         link.remoteAddress = remoteAddress
         link.isOutbound = outbound
@@ -4436,7 +4440,11 @@ class OfflineMediaTransport(
         val idx = linkCounter.incrementAndGet()
         log("MEDIA: socket connected — starting read loop #$idx")
         // D4: guardedReadLoop, not the generic guarded() — see its doc.
-        Thread({ runReadLoop(link) }, "MediaReadLoop-$idx").guardedReadLoop(link).start()
+        Thread({ runReadLoop(link, counter) }, "MediaReadLoop-$idx").guardedReadLoop(link).start()
+        if (helloDeadline) mainHandler.postDelayed({
+            // Still pending = no valid HELLO arrived (a verified HELLO removes it from pendingLinks).
+            if (link in pendingLinks) Thread({ handlePeerDisconnected(link, retryable = false) }, "HelloDeadline").guarded().start()
+        }, SocketLimits.HELLO_DEADLINE_MS)
         link.enqueue(MeshFrame.encode(localNodeId, MeshFrame.BROADCAST_ID, TTL_BROADCAST, TYPE_HELLO, helloPayload()))
     }
 
@@ -5101,9 +5109,12 @@ class OfflineMediaTransport(
     /** PHASE 3: one of these runs per connected link (N of them concurrently on the
      *  GO, exactly one on a client). Frames not addressed to us are handed to
      *  [routeFrame], which forwards them O(1) without ever touching a codec. */
-    private fun runReadLoop(link: PeerLink) {
+    private fun runReadLoop(link: PeerLink, counter: CountingInputStream) {
         val din = link.dataIn
+        val rate = FrameRateLimiter(SocketLimits.FRAMES_PER_SECOND, SocketLimits.FRAME_BURST)
+        var rateDropCount = 0
         while (alive.get() && running.get()) {
+            val frameStart = counter.count
             try {
                 val header = MeshFrame.decodeHeader(din)
                 if (header.ver != MeshFrame.VERSION) {
@@ -5137,6 +5148,11 @@ class OfflineMediaTransport(
                 val payload = ByteArray(header.length)
                 din.readFully(payload)
 
+                if (!rate.allow(android.os.SystemClock.elapsedRealtime())) {
+                    if (++rateDropCount % DROP_LOG_INTERVAL == 1) logW("MESH: peer over the frame rate limit, dropped=$rateDropCount")
+                    continue
+                }
+
                 if (header.type == TYPE_HELLO) {
                     handleHelloFrame(header, link, payload)
                     continue
@@ -5149,7 +5165,10 @@ class OfflineMediaTransport(
                 }
                 routeFrame(header, payload, link)
             } catch (e: SocketTimeoutException) {
-                continue // just a quiet link within the read-timeout window — not death
+                if (counter.count == frameStart) continue // just a quiet link within the read-timeout window — not death
+                logW("MESH: read timed out inside a frame — dropping the link")
+                handlePeerDisconnected(link, "read timeout")
+                break
             } catch (e: IOException) {
                 handlePeerDisconnected(link, e.message)
                 break
