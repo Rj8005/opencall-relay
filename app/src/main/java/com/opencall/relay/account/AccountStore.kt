@@ -111,7 +111,7 @@ object AccountStore {
             }
             writeAtomic(File(ctx.filesDir, CREDENTIAL_FILE), json.toString())
         } catch (e: Exception) {
-            Log.e("AccountStore", "setSipCredential: persist_failed:${e.javaClass.simpleName}:${e.message}")
+            Log.e("AccountStore", "setSipCredential: persist_failed:${e.javaClass.simpleName}")
         }
     }
 
@@ -133,10 +133,10 @@ object AccountStore {
             Log.w("AccountStore", "decryptSipPassword: keystore_key_invalidated")
             null
         } catch (e: KeyStoreException) {
-            Log.w("AccountStore", "decryptSipPassword: keystore_exception:${e.message}")
+            Log.w("AccountStore", "decryptSipPassword: keystore_exception:${e.javaClass.simpleName}")
             null
         } catch (e: Exception) {
-            Log.w("AccountStore", "decryptSipPassword: ${e.javaClass.simpleName}:${e.message}")
+            Log.w("AccountStore", "decryptSipPassword: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -151,7 +151,7 @@ object AccountStore {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
     } catch (e: Exception) {
-        Log.w("AccountStore", "loadWrappingKey: ${e.javaClass.simpleName}:${e.message}")
+        Log.w("AccountStore", "loadWrappingKey: ${e.javaClass.simpleName}")
         null
     }
 
