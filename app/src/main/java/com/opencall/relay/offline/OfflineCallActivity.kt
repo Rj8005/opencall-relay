@@ -5003,7 +5003,7 @@ class OfflineCallActivity : AppCompatActivity() {
                 wifiDirect.connect(discoveredDevice ?: WifiP2pDevice(), MeshFrame.hex(nodeId), parsed.ss, parsed.pw) { ok ->
                     runOnUiThread { if (!ok) connectRequested = false }
                 }
-                Toast.makeText(this, "Joining $name…", Toast.LENGTH_SHORT).show()
+                startJoinUi(name, raw)
             }
             return
         }
@@ -5012,6 +5012,37 @@ class OfflineCallActivity : AppCompatActivity() {
         // back to now that the old invite-a-specific-peer flow is gone
         // (see item 4's own removal).
         Toast.makeText(this, "$name isn't hosting a group right now", Toast.LENGTH_LONG).show()
+    }
+
+    // ── B2: join progress for the QR/invite path ────────────────────────────────────
+    private var joinDialog: AlertDialog? = null
+    private var joinTimeoutRunnable: Runnable? = null
+    private var joinStartedAtMs = 0L
+
+    private fun startJoinUi(name: String, raw: String) {
+        finishJoinUi()
+        joinStartedAtMs = SystemClock.elapsedRealtime()
+        joinDialog = AlertDialog.Builder(this).setTitle(JoinProgress.joiningText(name)).setMessage("Connecting to the group…")
+            .setNegativeButton("Cancel") { _, _ -> finishJoinUi(); connectRequested = false }.show()
+        val r = Runnable {
+            joinTimeoutRunnable = null
+            if (isFinishing || isDestroyed) return@Runnable
+            if (JoinProgress.of(joinStartedAtMs, SystemClock.elapsedRealtime(), currentGroupFormed) != JoinProgress.State.TIMED_OUT) { finishJoinUi(); return@Runnable }
+            joinDialog?.dismiss()
+            connectRequested = false
+            joinDialog = AlertDialog.Builder(this).setTitle("Couldn't join").setMessage(JoinProgress.timeoutText(name))
+                .setPositiveButton("Retry") { _, _ -> joinDialog = null; handleScannedQr(raw) }
+                .setNegativeButton("Cancel", null).show()
+        }
+        joinTimeoutRunnable = r
+        timeoutHandler.postDelayed(r, JoinProgress.TIMEOUT_MS)
+    }
+
+    private fun finishJoinUi() {
+        joinTimeoutRunnable?.let { timeoutHandler.removeCallbacks(it) }
+        joinTimeoutRunnable = null
+        try { joinDialog?.dismiss() } catch (_: Exception) { }
+        joinDialog = null
     }
 
     // ── PHASE 2.2: Settings screen — small shared row builders ───────────────
@@ -6551,6 +6582,7 @@ class OfflineCallActivity : AppCompatActivity() {
         // code was concerned. mediaTransport's reconnect logic reads this via the
         // isGroupFormed lambda passed to its constructor.
         currentGroupFormed = info.groupFormed
+        if (info.groupFormed) finishJoinUi()                                   // B2
         if (!info.groupFormed) {
             // FIX 2: real-vs-stale by GENERATION, not connectRequested. The old
             // check ("if (!connectRequested) treat as stale") only worked for
@@ -8926,6 +8958,7 @@ class OfflineCallActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        finishJoinUi()
         super.onDestroy()
         MeshChatRepository.get(this).removeListener(chatBadgeListener)
         // FIX 4 (idle-session): onDestroy() fires both when the user genuinely finishes
