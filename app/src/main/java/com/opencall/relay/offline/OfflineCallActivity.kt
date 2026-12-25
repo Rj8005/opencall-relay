@@ -1629,7 +1629,26 @@ class OfflineCallActivity : AppCompatActivity() {
         val inv = GroupInvite.open(sealed, OfflineIdentity.publicKeyBytes(applicationContext)) { eph ->
             OfflineIdentity.x25519SharedWithX25519Pub(applicationContext, eph)
         } ?: run { Log.w("OFFTRACE", "INVITE: inv from $hostAddress could not be opened (not for us, or forged)"); return }
-        if (inv.groupId != GroupKeyVault.groupIdFor(inv.hostNodeId) || !GroupKeyVault.get(applicationContext).join(inv.groupId, inv.epoch, inv.key)) return
+        if (inv.groupId != GroupKeyVault.groupIdFor(inv.hostNodeId)) return
+        val verified = PeerTrustStore.isVerified(applicationContext, inv.hostNodeId, inv.hostPub)
+        val replaces = InvitePolicy.replacesKey(GroupKeyVault.get(applicationContext).current(), inv.groupId, inv.key)
+        if (!InvitePolicy.needsConfirmation(verified, replaces)) { acceptInvite(hostAddress, inv); return }
+        if (isFinishing || isDestroyed) return
+        val who = InvitePolicy.inviterLabel(dnsSdNamesByAddress[hostAddress], inv.hostNodeId)
+        AlertDialog.Builder(this)
+            .setTitle("Join $who's group?")
+            .setMessage(
+                (if (verified) "You have scanned this phone's code before. " else "You have not verified this phone by scanning its code. ") +
+                    if (replaces) "Joining replaces the group you are in now." else "Only join someone you know."
+            )
+            .setPositiveButton("Join") { _, _ -> acceptInvite(hostAddress, inv) }
+            .setNegativeButton("Ignore", null)
+            .show()
+    }
+
+    private fun acceptInvite(hostAddress: String, inv: GroupInvite.Invite) {
+        if (isLocalGroupOwner || connectRequested) return
+        if (!GroupKeyVault.get(applicationContext).join(inv.groupId, inv.epoch, inv.key)) return
         val device = nearbyDevices.values.firstOrNull { it.wifiDevice?.deviceAddress == hostAddress }?.wifiDevice ?: WifiP2pDevice()
         Log.d("OFFTRACE", "INVITE: encrypted invite from ${MeshFrame.hex(inv.hostNodeId)} — joining")
         connectRequested = true

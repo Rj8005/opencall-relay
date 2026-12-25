@@ -158,6 +158,11 @@ object PeerTrustStore {
         }
     }
 
+    /** True only when a QR scan recorded exactly this key for [nodeId]. */
+    fun isVerified(context: Context, nodeId: Long, pubkey: ByteArray): Boolean = synchronized(lock) {
+        load(context)[nodeId]?.let { it.level == TrustLevel.VERIFIED && it.pubkeyB64 == pubkeyB64(pubkey) } == true
+    }
+
     fun levelFor(context: Context, nodeId: Long): TrustLevel? = synchronized(lock) { load(context)[nodeId]?.level }
 
     /** The single entry point every pubkey sighting funnels through — a QR
