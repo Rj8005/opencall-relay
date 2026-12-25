@@ -43,6 +43,7 @@ object OcpFirebase {
 
     /** Fetches the FCM token and registers it with ocp-node when signed in. Best effort, off-main. */
     fun registerToken(context: Context) {
+        if (!com.opencall.relay.LaunchFlags.mayRegisterPush()) return
         if (!init(context)) return
         try {
             com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->

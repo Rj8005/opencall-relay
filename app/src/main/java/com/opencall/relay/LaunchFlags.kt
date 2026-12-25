@@ -18,6 +18,8 @@ object LaunchFlags {
     /** Directory / username / contact resolution against ocp-node. */
     fun mayUseDirectory(f: Flags = current) = f.onlineIdentity
     fun mayRegisterPush(f: Flags = current) = f.push && f.onlineIdentity
+    /** An incoming FCM message is acted on only when this build ships push. */
+    fun mayHandlePush(f: Flags = current) = f.push
     fun mayFetchTurn(f: Flags = current) = f.onlineIdentity
     fun showOnlineAccountEntry(f: Flags = current) = f.onlineIdentity
     fun showOnlineContactsEntry(f: Flags = current) = f.onlineIdentity

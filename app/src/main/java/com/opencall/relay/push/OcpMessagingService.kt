@@ -24,6 +24,7 @@ class OcpMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (!com.opencall.relay.LaunchFlags.mayHandlePush()) return
         val event = PushEvent.parse(message.data) ?: return
         val session = OnlineSession.get(applicationContext)
         session.start()
