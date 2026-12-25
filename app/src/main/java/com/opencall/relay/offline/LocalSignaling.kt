@@ -108,7 +108,12 @@ class LocalSignaling(
                 serverSocket = server
                 Log.d(TAG, "Listening on port $PORT")
                 Log.d("OFFTRACE", "signaling: server bound, awaiting client")
-                val client = server.accept()
+                // Wildcard bind: keep accepting until a peer from the group subnet arrives.
+                var client = server.accept()
+                while (!ListenerSourceFilter.accepts(client.inetAddress, groupOwnerAddress)) {
+                    try { client.close() } catch (_: Exception) {}
+                    client = server.accept()
+                }
                 if (running.get()) {
                     socket = client
                     onSocketReady(client)

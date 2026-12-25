@@ -4306,6 +4306,10 @@ class OfflineMediaTransport(
                 break
             }
             if (!running.get()) { client.close(); break }
+            if (!ListenerSourceFilter.accepts(client.inetAddress, groupOwnerAddress)) {
+                try { client.close() } catch (_: Exception) {}
+                continue
+            }
             handleNewConnection(client, outbound = false)
         }
     }
