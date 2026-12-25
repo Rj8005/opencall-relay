@@ -136,7 +136,7 @@ dependencies {
     // the de facto standard choice (widely audited, actively maintained) — see
     // OfflineIdentity.kt's class doc for how it's used (lightweight API, no JCA
     // Provider registration needed for Ed25519 specifically).
-    implementation 'org.bouncycastle:bcprov-jdk18on:1.78.1'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
     // A2.4: push (FCM data messages) + crash reporting, manually initialised — see the buildConfigField block above.
     implementation platform('com.google.firebase:firebase-bom:33.5.1')
     implementation 'com.google.firebase:firebase-messaging'
