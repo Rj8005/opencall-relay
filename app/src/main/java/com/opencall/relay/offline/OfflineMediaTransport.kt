@@ -1878,7 +1878,8 @@ class OfflineMediaTransport(
             logW("MESH: GROUP_KEY from ${MeshFrame.hex(header.srcId)} could not be opened"); return
         }
         val msg = MeshCrypto.decodeGroupKey(plain) ?: return
-        if (groupKeyVault.onGroupKeyFrame(header.srcId, msg)) log("MESH: group key epoch=${msg.epoch} installed from admin ${MeshFrame.hex(header.srcId)}")
+        val mayIssue = GroupKeyIssuer.allowed(header.srcId, goNodeId, PeerTrustStore.levelFor(context, header.srcId) == TrustLevel.VERIFIED)
+        if (groupKeyVault.onGroupKeyFrame(header.srcId, msg, mayIssue)) log("MESH: group key epoch=${msg.epoch} installed from admin ${MeshFrame.hex(header.srcId)}")
         else logW("MESH: ignored GROUP_KEY from ${MeshFrame.hex(header.srcId)} (not the admin, stale epoch, or a different group)")
     }
 

@@ -113,7 +113,6 @@ class MeshSigner(
         const val REPLAY_WINDOW_SEC = 120L
         const val SIGNATURE_TRAILER_BYTES = WireSigning.TRAILER_BYTES // 68
 
-        private const val SEEN_SIG_CAPACITY = 512
         private const val LEDGER_DIR_NAME = "ledger"
         private const val PUBKEY_FILE_NAME = "pubkeys.json"
 
@@ -300,7 +299,7 @@ class MeshSigner(
     }
 
     // A1.2: signatures are recorded only AFTER they verify — see SeenSignatureCache.
-    private val seenSignatures = SeenSignatureCache(SEEN_SIG_CAPACITY)
+    private val seenSignatures = SeenSignatureCache(SeenSignatureCache.DEFAULT_CAPACITY)
 
     private data class Pending(val header: MeshFrame.Header, val payload: ByteArray, val fromLink: PeerLink, val queuedAtMs: Long)
     // One queue for live and carried frames, so the global caps bound both together.

@@ -49,13 +49,16 @@ class GroupKeyVault private constructor(context: Context) {
     fun openSwitchWindow(ms: Long = 120_000L) { switchWindowUntilMs = System.currentTimeMillis() + ms }
 
     /** GROUP_KEY frame from [srcId] (signature already verified by the transport). True if it was installed. */
-    @Synchronized fun onGroupKeyFrame(srcId: Long, m: MeshCrypto.GroupKeyMsg, nowMs: Long = System.currentTimeMillis()): Boolean {
+    @Synchronized fun onGroupKeyFrame(
+        srcId: Long, m: MeshCrypto.GroupKeyMsg, mayIssueNewGroup: Boolean, nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
         if (m.groupId != groupIdFor(srcId)) return false                    // only the admin may issue its group's key
         val cur = keys
         val ok = when {
-            cur == null -> { keys = MeshCrypto.GroupKeys(m.groupId, srcId, m.epoch, m.key); true }
+            cur == null && mayIssueNewGroup -> { keys = MeshCrypto.GroupKeys(m.groupId, srcId, m.epoch, m.key); true }
+            cur == null -> false
             cur.groupId == m.groupId -> cur.rotate(m.epoch, m.key, nowMs)
-            nowMs < switchWindowUntilMs -> { keys = MeshCrypto.GroupKeys(m.groupId, srcId, m.epoch, m.key); true }
+            nowMs < switchWindowUntilMs && mayIssueNewGroup -> { keys = MeshCrypto.GroupKeys(m.groupId, srcId, m.epoch, m.key); true }
             else -> false
         }
         if (ok) save()
