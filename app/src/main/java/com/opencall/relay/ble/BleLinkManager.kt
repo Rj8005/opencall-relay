@@ -193,6 +193,7 @@ class BleLinkManager(
      * restarted afterwards only if it had been running (this class never starts a beacon the mesh didn't).
      */
     fun startHosting(maxLinks: Int = 7, beaconWasRunning: Boolean = false) {
+        if (!com.opencall.relay.BuildConfig.BLE_LINK_HOST) return   // every hosting caller goes through here
         val adapter = preflight() ?: return
         synchronized(lock) {
             if (role != Role.NONE) {

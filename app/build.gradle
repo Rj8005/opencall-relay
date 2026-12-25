@@ -65,6 +65,7 @@ android {
             buildConfigField "boolean", "ONLINE_MESSAGING", "true"
             buildConfigField "boolean", "PUSH", "true"
             buildConfigField "boolean", "GATEWAY_TWIN", "true"
+            buildConfigField "boolean", "BLE_LINK_HOST", "true"
         }
         release {
             signingConfig signingConfigs.release
@@ -72,6 +73,7 @@ android {
             buildConfigField "boolean", "ONLINE_MESSAGING", "false"
             buildConfigField "boolean", "PUSH", "false"
             buildConfigField "boolean", "GATEWAY_TWIN", "false"
+            buildConfigField "boolean", "BLE_LINK_HOST", "false"   // insecure L2CAP hosting: no admission check yet
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
