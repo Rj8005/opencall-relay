@@ -41,23 +41,38 @@ object EmergencyCallGuard {
         "911", "112", "999", "000", "110", "119", "100", "101", "102", "108", "122"
     )
 
-    /** [number] may be in any user-typed form (spaces, dashes, a leading
-     *  '+'); only digits and a leading '+' are meaningful to this check. */
-    private fun normalize(number: String): String =
-        number.filter { it.isDigit() || it == '+' }
+    /** Numbers also recognised behind a single leading '+' or '00' (a user "internationalising" them). */
+    private val PREFIXABLE_EMERGENCY_NUMBERS = setOf("112", "911", "999", "100", "101", "102", "108")
 
-    /** The static-list half of [isEmergencyNumber], pure and Context-free —
-     *  extracted so it is directly unit-testable (this project has no
-     *  Robolectric/mocking framework, so nothing touching a real
-     *  [android.content.Context]/[TelephonyManager] can be exercised in a
-     *  unit test — see EmergencyCallGuardTest). This is also exactly the
-     *  path every API 26-28 device (below where
-     *  [TelephonyManager.isEmergencyNumber] exists at all) actually runs in
-     *  production, so testing it is testing real, live logic, not a stand-in. */
-    fun isEmergencyNumberStatic(number: String): Boolean {
-        val cleaned = normalize(number)
-        return cleaned.isNotBlank() && cleaned in STATIC_FALLBACK_EMERGENCY_NUMBERS
+    /**
+     * The dialled digits (with a leading '+' if typed). Accepts `tel:` / `sip:` / `sips:` forms (user part before
+     * '@', parameters dropped). Anything else that is not a digit or '+' is ignored, so USSD strings keep matching
+     * as they always have.
+     */
+    fun normalize(number: String): String {
+        var s = number.trim()
+        val scheme = Regex("^(tel|sips?):", RegexOption.IGNORE_CASE).find(s)
+        if (scheme != null) {
+            s = s.substring(scheme.range.last + 1).removePrefix("//")
+            s = Regex("%([0-9A-Fa-f]{2})").replace(s) { it.groupValues[1].toInt(16).toChar().toString() }
+            s = s.substringBefore('@').substringBefore(';').substringBefore('?')
+        }
+        return s.filter { it.isDigit() || it == '+' }
     }
+
+    /** The emergency number [number] stands for, or null. Pure; the whole static half of the check. */
+    fun staticMatch(number: String): String? {
+        val cleaned = normalize(number)
+        if (cleaned in STATIC_FALLBACK_EMERGENCY_NUMBERS) return cleaned
+        val rest = when {
+            cleaned.startsWith("+") -> cleaned.substring(1)
+            cleaned.startsWith("00") -> cleaned.substring(2)
+            else -> return null
+        }
+        return rest.takeIf { it in PREFIXABLE_EMERGENCY_NUMBERS }
+    }
+
+    fun isEmergencyNumberStatic(number: String): Boolean = staticMatch(number) != null
 
     /** True if [number] is an emergency number — checked against the
      *  platform's own authoritative list on API 29+, [isEmergencyNumberStatic]
@@ -70,65 +85,54 @@ object EmergencyCallGuard {
      *  emergency call into this app's own SIM/permission/airplane-mode gate
      *  logic instead of guaranteed platform handling). */
     fun isEmergencyNumber(context: Context, number: String): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val cleaned = normalize(number)
-            if (cleaned.isBlank()) return false
-            val tm = ContextCompat.getSystemService(context, TelephonyManager::class.java)
-            if (tm != null) {
-                val platformAnswer = try {
-                    tm.isEmergencyNumber(cleaned)
-                } catch (e: Exception) {
-                    null // fall through to the static list below
-                }
-                // The platform can say true when the static list would have
-                // said false (country-specific numbers this list doesn't
-                // know) — trust an authoritative TRUE outright. It should
-                // never be trusted to say a definitive FALSE for something
-                // the static list independently flags, so OR them below.
-                if (platformAnswer == true) return true
+        if (isEmergencyNumberStatic(number)) return true
+        val cleaned = normalize(number)
+        if (cleaned.isBlank()) return false
+        // The platform knows country-specific numbers this list does not. Trust its TRUE; its failure means false here
+        // only after the static list has already said no.
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContextCompat.getSystemService(context, TelephonyManager::class.java)?.isEmergencyNumber(cleaned) == true
+            } else {
+                @Suppress("DEPRECATION")
+                android.telephony.PhoneNumberUtils.isEmergencyNumber(cleaned)
             }
+        } catch (e: Exception) {
+            false
         }
-        return isEmergencyNumberStatic(number)
     }
 
-    /** PART 2.4: hands [number] to the SYSTEM's own call handling — never
-     *  through this app's [com.opencall.relay.dialer.route.CallRoute]/UI.
-     *  Two paths, tried in order:
-     *   1. [Intent.ACTION_CALL] — if this app currently holds CALL_PHONE,
-     *      this places the call immediately. This is Android's own
-     *      documented exception to "ACTION_CALL should be avoided for
-     *      permission reasons": emergency numbers are explicitly called out
-     *      as safe/expected to use ACTION_CALL directly. Critically, this
-     *      does NOT mean "this app makes the call" — ACTION_CALL is
-     *      resolved by the platform's Telecom stack, and Android
-     *      guarantees an emergency number is routed through the system's
-     *      own emergency-call handling regardless of the default dialer or
-     *      which app's Intent triggered it; a third-party app (default
-     *      dialer or not) is architecturally unable to intercept or
-     *      redirect an emergency call — Telecom recognizes the number
-     *      itself and takes over.
-     *   2. [Intent.ACTION_DIAL] — needs NO permission at all, always
-     *      succeeds in opening a dialer pre-filled with the number. Used
-     *      whenever CALL_PHONE isn't currently granted, so a missing
-     *      permission can never be the reason an emergency dial attempt
-     *      goes nowhere — the absolute worst case is the user has to tap
-     *      the call button themselves on the screen this opens. */
+    /**
+     * Opens the SYSTEM dialer with the number filled in. The package is named explicitly, because this app also handles
+     * `DIAL tel:` and an implicit intent could come straight back to it. ACTION_DIAL needs no permission; ACTION_CALL
+     * is not used because Android does not let third-party apps place emergency calls with it.
+     */
     fun placeViaSystem(context: Context, number: String) {
-        val uri = Uri.fromParts("tel", number, null)
-        val hasCallPermission = ContextCompat.checkSelfPermission(
-            context, android.Manifest.permission.CALL_PHONE
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-        val intent = Intent(if (hasCallPermission) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri)
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(intent)
-        } catch (e: SecurityException) {
-            // Extremely defensive fallback: ACTION_CALL rejected at the last
-            // moment (permission revoked between the check above and here) —
-            // ACTION_DIAL needs no permission and must not also fail.
-            val dialIntent = Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(dialIntent)
+        val uri = Uri.fromParts("tel", staticMatch(number) ?: normalize(number), null)
+        fun dialIntent() = Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val target = systemDialerPackage(context)
+        if (target != null) {
+            try {
+                context.startActivity(dialIntent().setPackage(target))
+                return
+            } catch (e: android.content.ActivityNotFoundException) {
+                android.util.Log.w("EmergencyCallGuard", "system dialer did not accept the intent")
+            }
         }
+        // Last resort, so the attempt never goes nowhere.
+        context.startActivity(dialIntent())
+    }
+
+    private fun systemDialerPackage(context: Context): String? {
+        val named = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.getSystemService(context, android.telecom.TelecomManager::class.java)?.systemDialerPackage
+        } else null
+        return named?.takeIf { it != context.packageName }
+            ?: context.packageManager.queryIntentActivities(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")), 0)
+                .map { it.activityInfo }
+                .firstOrNull {
+                    it.packageName != context.packageName &&
+                        it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+                }?.packageName
     }
 }
