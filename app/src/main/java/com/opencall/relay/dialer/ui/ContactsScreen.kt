@@ -227,6 +227,7 @@ object ContactsScreen {
     private fun buildAvatar(activity: AppCompatActivity, row: ContactRow, density: Float): View {
         val sizePx = (40 * density).toInt()
         return ImageView(activity).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO            // B3: decorative avatar; the row text names the contact
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             scaleType = ImageView.ScaleType.CENTER_CROP
             if (row.avatar != null) {

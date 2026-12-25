@@ -341,6 +341,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         val imageView = android.widget.ImageView(this).apply {
             setImageBitmap(bitmap)
+            contentDescription = "QR code of your address"                              // B3
             val pad = (24 * density).toInt()
             setPadding(pad, pad, pad, pad)
         }

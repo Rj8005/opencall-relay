@@ -3472,6 +3472,7 @@ class OfflineCallActivity : AppCompatActivity() {
                 if (bitmap != null) {
                     addView(android.widget.ImageView(this@OfflineCallActivity).apply {
                         setImageBitmap(bitmap)
+                        contentDescription = "Image attachment. Double tap to open."      // B3
                         scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
                         layoutParams = LinearLayout.LayoutParams((160 * density).toInt(), (160 * density).toInt())
                         setOnClickListener { viewAttachmentFile(ref) }
@@ -4252,7 +4253,7 @@ class OfflineCallActivity : AppCompatActivity() {
             Toast.makeText(this, "Couldn't generate QR code: ${e.message}", Toast.LENGTH_SHORT).show()
             return
         }
-        val image = android.widget.ImageView(this).apply { setImageBitmap(bitmap) }
+        val image = android.widget.ImageView(this).apply { setImageBitmap(bitmap); contentDescription = "QR code to join the group" }   // B3
         AlertDialog.Builder(this)
             .setTitle("Scan to join")
             .setView(image)
@@ -4484,7 +4485,7 @@ class OfflineCallActivity : AppCompatActivity() {
             Toast.makeText(this, "Couldn't generate QR code: ${e.message}", Toast.LENGTH_SHORT).show()
             return
         }
-        root.addView(android.widget.ImageView(this).apply { setImageBitmap(bitmap) }, LinearLayout.LayoutParams(qrSize, qrSize).apply {
+        root.addView(android.widget.ImageView(this).apply { setImageBitmap(bitmap); contentDescription = "QR code to join the group" }, LinearLayout.LayoutParams(qrSize, qrSize).apply {
             topMargin = (24 * density).toInt()
         })
         val joinedLabel = TextView(this).apply {

@@ -145,7 +145,7 @@ class OpticalShowActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             visibility = android.view.View.GONE
         }
-        qrImage = ImageView(this)
+        qrImage = ImageView(this).apply { contentDescription = "Transfer code. Hold it in front of the other phone's camera." }   // B3
         transferView.addView(qrImage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = (16 * density).toInt()
             gravity = Gravity.CENTER_HORIZONTAL

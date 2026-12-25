@@ -320,7 +320,7 @@ class OpticalScanActivity : AppCompatActivity() {
         } catch (e: Exception) {
             return
         }
-        val image = android.widget.ImageView(this).apply { setImageBitmap(bitmap) }
+        val image = android.widget.ImageView(this).apply { setImageBitmap(bitmap); contentDescription = "Code to show to the sender" }   // B3
         AlertDialog.Builder(this)
             .setTitle("Show this to the sender")
             .setMessage("They can scan this to confirm delivery.")

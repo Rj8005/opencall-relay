@@ -107,7 +107,7 @@ class OcpContactsActivity : Activity() {
     private fun showMine() {
         val acct = OnlineAccount.get(this)
         if (acct == null) { Toast.makeText(this, "Sign in to an online account first", Toast.LENGTH_LONG).show(); return }
-        val img = ImageView(this).apply { setImageBitmap(ShareQrBuilder.render(OcpContacts.addressLink(acct.ocp, acct.username), 720)) }
+        val img = ImageView(this).apply { setImageBitmap(ShareQrBuilder.render(OcpContacts.addressLink(acct.ocp, acct.username), 720)); contentDescription = "QR code of your address" }   // B3
         android.app.AlertDialog.Builder(this).setTitle(acct.username?.let { "@$it" } ?: "My address")
             .setMessage(acct.ocp).setView(img).setPositiveButton("Close", null).show()
     }

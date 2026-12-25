@@ -366,6 +366,7 @@
 
             <ImageView
                 android:id="@+id/iv_qr_code"
+                android:contentDescription="QR code to scan"
                 android:layout_width="200dp"
                 android:layout_height="200dp"
                 android:scaleType="fitCenter"
