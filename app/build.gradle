@@ -9,7 +9,7 @@ android {
         applicationId "com.opencall.relay"
         minSdk 26
         targetSdk 36
-        versionCode 4
+        versionCode 5
         versionName "3.1"
         // Play installs ship one universal base.apk (see bundle {} below), so the
         // APK this app serves via Share OpenCall is installable on its own. x86
@@ -18,8 +18,8 @@ android {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
         }
         // PART 5.2: AccountStore's Keystore-wrapping round-trip needs a real
-        // AndroidKeyStore — same limitation OfflineIdentityTest's class doc
-        // already documents for that class — so it's an instrumented test,
+        // AndroidKeyStore â€” same limitation OfflineIdentityTest's class doc
+        // already documents for that class â€” so it's an instrumented test,
         // not a JVM unit test. First androidTest in this project.
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -39,7 +39,7 @@ android {
         buildConfigField "String", "FIREBASE_SENDER_ID", fbValue('firebase.senderId')
     }
     // Release credentials live in the gitignored keystore.properties at the
-    // repo root — never as literals here. Absent file = release signing left
+    // repo root â€” never as literals here. Absent file = release signing left
     // unconfigured (debug builds are unaffected).
     def keystorePropertiesFile = rootProject.file("keystore.properties")
     def keystoreProperties = new Properties()
@@ -104,7 +104,7 @@ android {
     }
     testOptions {
         unitTests {
-            // No Robolectric in this project — this is the minimal, standard
+            // No Robolectric in this project â€” this is the minimal, standard
             // alternative: android.jar's stub methods (Log.d/Log.w/etc.)
             // return a default value instead of throwing
             // "not mocked" in a plain JVM unit test.
@@ -122,7 +122,7 @@ dependencies {
     implementation 'io.github.webrtc-sdk:android:114.5735.07'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     implementation 'androidx.lifecycle:lifecycle-service:2.7.0'
-    // PART 0: lifecycleScope — background work that auto-cancels on Activity
+    // PART 0: lifecycleScope â€” background work that auto-cancels on Activity
     // destroy, used to get ContactsContract/CallLog queries and photo
     // decoding off the main thread (see ContactsScreen/CallLogScreen/
     // PhoneTabController's own docs).
@@ -130,21 +130,21 @@ dependencies {
     implementation 'io.michaelrocks:libphonenumber-android:8.13.14'
     implementation 'com.google.android.flexbox:flexbox:3.0.0'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
-    // PHASE 7A: real cryptographic identity — plain JCA "Ed25519" (Conscrypt) is
+    // PHASE 7A: real cryptographic identity â€” plain JCA "Ed25519" (Conscrypt) is
     // only available on API 31+; this project's minSdk is 26, so a portable
     // software Ed25519 implementation is required for API 26-30. BouncyCastle is
-    // the de facto standard choice (widely audited, actively maintained) — see
+    // the de facto standard choice (widely audited, actively maintained) â€” see
     // OfflineIdentity.kt's class doc for how it's used (lightweight API, no JCA
     // Provider registration needed for Ed25519 specifically).
     implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
-    // A2.4: push (FCM data messages) + crash reporting, manually initialised — see the buildConfigField block above.
+    // A2.4: push (FCM data messages) + crash reporting, manually initialised â€” see the buildConfigField block above.
     implementation platform('com.google.firebase:firebase-bom:33.5.1')
     implementation 'com.google.firebase:firebase-messaging'
     implementation 'com.google.firebase:firebase-crashlytics'
-    // PHASE 5A: first JVM-only unit tests in this project (MeshLocationTest) — pure
+    // PHASE 5A: first JVM-only unit tests in this project (MeshLocationTest) â€” pure
     // Kotlin codec, no Android/Robolectric dependency needed.
     testImplementation 'junit:junit:4.13.2'
-    // PART 5.2: first instrumented (on-device) test in this project — see
+    // PART 5.2: first instrumented (on-device) test in this project â€” see
     // AccountStoreInstrumentedTest and the testInstrumentationRunner above.
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test:runner:1.5.2'
