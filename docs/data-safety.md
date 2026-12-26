@@ -26,6 +26,7 @@ Camera, record audio, fine location, nearby Wi-Fi devices, Bluetooth (legacy, ad
 | The app's install file (APK) | Devices on the same local network that open the share link or QR | While "Share OpenCall" is running |
 | SMS drafted for an emergency contact (SOS details) | The user's SMS app; sent only if the user presses send, then over the mobile network | An SOS relayed to a phone that has signal and saved emergency contacts |
 | HTTPS request for `https://opencall.space/app/version.json` (IP address, no identifier) | opencall.space | At most once per 12 h at app start |
+| Camera and microphone captured by the WebView page during a call | Wherever the `opencall.space` page sends it (**VERIFY**: signal server, media relay, the other party) | Only when the page asks, only for the `https://opencall.space` origin, and only if the app holds the matching Android permission. The camera permission is asked the first time the page requests video. Screenshots and recording of this tab are blocked in release builds |
 | WebView page `https://opencall.space/` (International tab) and anything that page loads, including dialed numbers for PSTN calls | opencall.space and whatever hosts it uses (**VERIFY**: signal server, telephony provider) | When the International tab is opened / a number is dialed |
 | Privacy and Terms pages | Opened in the external browser | When tapped |
 | Crash and non-fatal reports | Firebase | Only if Firebase keys are present (see above) |

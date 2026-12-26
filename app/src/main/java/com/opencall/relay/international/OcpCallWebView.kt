@@ -48,6 +48,8 @@ import androidx.core.content.ContextCompat
 class OcpCallWebView(private val activity: AppCompatActivity) {
 
     companion object {
+        private const val PREF_CAMERA_ANSWERED = "webview_camera_answered"
+
         const val HOME_URL = "https://opencall.space/"
 
         /** Pure: the URL Tab 1 loads. No query string, so no name or phone number ever leaves the device in it. */
@@ -100,15 +102,16 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
 
     // PART 0: same Activity-alive guard as every other permission-result
     // path in this app — see PhoneTabController's own doc for why.
-    private val recordAudioLauncher = activity.registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!activity.isFinishing && !activity.isDestroyed) {
-            pendingWebView?.let { if (granted) grantAudioTo(it) }
+    private val capturePermissionLauncher = activity.registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (Manifest.permission.CAMERA in results) {
+            prefs().edit().putBoolean(PREF_CAMERA_ANSWERED, true).apply()
         }
+        if (!activity.isFinishing && !activity.isDestroyed) answerPending()
     }
-    private var pendingWebView: WebView? = null
-    private var pendingPermissionRequest: PermissionRequest? = null
+    /** The page's request while the rationale or the system prompt is up. One at a time. */
+    private var pendingRequest: PermissionRequest? = null
 
     private var webViewRef: WebView? = null
 
@@ -126,28 +129,11 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
         // username/password to whatever script ran on the page.
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
-                val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                if (!wantsAudio || !isTrustedOrigin(request.origin?.toString())) { request.deny(); return }
-                if (hasRecordAudioPermission()) {
-                    activity.runOnUiThread { request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) }
-                } else {
-                    pendingWebView = webView
-                    pendingPermissionRequest = request
-                    // PART 4.3: a rationale first — the page just asked for
-                    // the mic (the user tapped call inside it), so this is
-                    // already in context, but the system dialog itself only
-                    // appears after "Continue" here.
-                    activity.runOnUiThread {
-                        androidx.appcompat.app.AlertDialog.Builder(activity)
-                            .setTitle("Microphone access")
-                            .setMessage("OpenCall needs the microphone to place this call.")
-                            .setPositiveButton("Continue") { _, _ ->
-                                recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                            .setNegativeButton("Not now") { _, _ -> request.deny() }
-                            .show()
-                    }
-                }
+                activity.runOnUiThread { handleCaptureRequest(request) }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (pendingRequest === request) pendingRequest = null
             }
         }
 
@@ -382,19 +368,63 @@ class OcpCallWebView(private val activity: AppCompatActivity) {
         if (isOnline()) webViewRef?.loadUrl(resolveLoadUrl())
     }
 
-    private fun grantAudioTo(webView: WebView) {
-        val request = pendingPermissionRequest ?: return
-        if (hasRecordAudioPermission()) {
-            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-        } else {
-            request.deny()
+    private fun handleCaptureRequest(request: PermissionRequest) {
+        val origin = request.origin?.toString()
+        val wanted = wantedBy(request)
+        val ask = WebCapturePolicy.ask(
+            origin, wanted, holds(Manifest.permission.RECORD_AUDIO), holds(Manifest.permission.CAMERA),
+            prefs().getBoolean(PREF_CAMERA_ANSWERED, false)
+        )
+        if (ask.none) { answer(request); return }
+        if (pendingRequest != null) { request.deny(); return }
+        pendingRequest = request
+        val permissions = listOfNotNull(
+            Manifest.permission.RECORD_AUDIO.takeIf { ask.audio },
+            Manifest.permission.CAMERA.takeIf { ask.video }
+        )
+        // PART 4.3: a rationale first; the system dialog only appears after "Continue".
+        val (title, message) = when {
+            ask.audio && ask.video -> "Camera and microphone" to "OpenCall needs the camera and microphone for this video call."
+            ask.video -> "Camera access" to "OpenCall needs the camera so the other person can see you on this video call."
+            else -> "Microphone access" to "OpenCall needs the microphone to place this call."
         }
-        pendingPermissionRequest = null
+        androidx.appcompat.app.AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Continue") { _, _ -> capturePermissionLauncher.launch(permissions.toTypedArray()) }
+            // Declining still grants whatever the app already holds (audio stays usable without the camera).
+            .setNegativeButton("Not now") { _, _ -> answerPending() }
+            .setOnCancelListener { answerPending() }
+            .show()
     }
 
-    private fun hasRecordAudioPermission(): Boolean =
-        ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
+    private fun answerPending() {
+        val request = pendingRequest ?: return
+        pendingRequest = null
+        answer(request)
+    }
+
+    private fun answer(request: PermissionRequest) {
+        val granted = WebCapturePolicy.grant(
+            request.origin?.toString(), wantedBy(request),
+            holds(Manifest.permission.RECORD_AUDIO), holds(Manifest.permission.CAMERA)
+        )
+        if (granted.none) { request.deny(); return }
+        request.grant(listOfNotNull(
+            PermissionRequest.RESOURCE_AUDIO_CAPTURE.takeIf { granted.audio },
+            PermissionRequest.RESOURCE_VIDEO_CAPTURE.takeIf { granted.video }
+        ).toTypedArray())
+    }
+
+    private fun wantedBy(request: PermissionRequest) = WebCapturePolicy.Capture(
+        audio = PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources,
+        video = PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources
+    )
+
+    private fun holds(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun prefs() = activity.getSharedPreferences("opencall", android.content.Context.MODE_PRIVATE)
 
     /** PART 5.3 (prior pass)/1.3: checked before ever loading the page — a
      *  blank/hung WebView is not an acceptable "no internet" state. */

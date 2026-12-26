@@ -288,6 +288,7 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("opencall", MODE_PRIVATE).edit().putString(PREF_LAST_TAB, tab.name).apply()
         binding.tabInternational.visibility = if (tab == AppTab.INTERNATIONAL) View.VISIBLE else View.GONE
         binding.tabPhone.visibility = if (tab == AppTab.PHONE) View.VISIBLE else View.GONE
+        SecureScreen.set(window, tab == AppTab.INTERNATIONAL)   // the web call screen
         if (tab == AppTab.INTERNATIONAL) internationalScreen.start()
         if (tab == AppTab.PHONE) phoneTabController.start()
         renderBottomTabBar()
